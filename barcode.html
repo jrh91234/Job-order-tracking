@@ -5839,6 +5839,32 @@ function doPost(e) {
          * - ระหว่างกะ: ชั่วโมงที่ผ่านไปแล้วแสดง baseline ไว้เทียบกับยอดจริง ชั่วโมงปัจจุบัน = ยอดจริงที่ได้แล้ว
          *   + ยอดที่จะได้ในนาทีที่เหลือตามความเร็วสด ชั่วโมงถัดไปจำลองต่อจากยอดคงเหลือจริงด้วยความเร็วจากประวัติ
          */
+        // เป้าหมายทั้งกะของแผน: แต่ละชั่วโมงใช้กำลังผลิตของรุ่นที่คาดว่าจะผลิต (ถ่วงตามจำนวนชิ้น) × ตัวคูณพักเบรค
+        // หลักเดียวกับเส้นเป้าหมายบนกราฟและการ์ด Eff% ชั่วโมงที่ไม่มีชิ้นงาน (เช่น เปลี่ยนรุ่นทั้งชั่วโมง)
+        // ใช้รุ่นล่าสุดก่อนหน้า ถ้ายังไม่มีใช้รุ่นแรกในแผน
+        function forecastShiftTargetCore(win, byHourModel, firstModel, capFor, multiplierFor) {
+            let total = 0;
+            let lastModels = firstModel ? { [firstModel]: 1 } : null;
+            for (let hs = win.startMs; hs < win.endMs; hs += 3600000) {
+                const models = {};
+                Object.entries(byHourModel[hs] || {}).forEach(([m, v]) => {
+                    const q = typeof v === 'number' ? v : (v && v.qty) || 0;
+                    if (q > 0) models[m] = q;
+                });
+                const use = Object.keys(models).length ? models : lastModels;
+                if (Object.keys(models).length) lastModels = models;
+                if (!use) continue;
+                const sumQty = Object.values(use).reduce((a, q) => a + q, 0);
+                const cap = Object.entries(use).reduce((a, [m, q]) => a + (q / sumQty) * capFor(m), 0);
+                total += cap * multiplierFor(new Date(hs).getHours());
+            }
+            return total;
+        }
+
+        function forecastEffClass(eff) {
+            return eff === null ? 'text-slate-400' : eff < 80 ? 'text-rose-600' : eff < 95 ? 'text-amber-500' : 'text-emerald-600';
+        }
+
         function computePlanForecast(plan, nowMs, options) {
             const stats = getForecastStats(plan.date);
             const win = forecastShiftWindow(plan.date, plan.shift, plan.ot);
@@ -5966,12 +5992,26 @@ function doPost(e) {
                 ? [...baseline.changeovers.filter(c => c.startMs < rolling.currentHourStart), ...rolling.sim.changeovers]
                 : baseline.changeovers;
 
+            const expectedTotal = jobStatus.reduce((s, j) => s + j.forecastQty, 0);
+            const offPlanQty = rolling ? Math.max(0, rolling.actualTotal - jobStatus.reduce((s, j) => s + j.done, 0)) : 0;
+            // %Eff ที่คาดว่าจะได้ตอนจบกะ = ยอดทั้งไลน์ที่คาดว่าได้ (รวมนอกแผน) ÷ เป้าหมายทั้งกะ
+            const capFor = model => {
+                const info = findCapacityInfo(plan.line, model);
+                return info ? (capacityMode === 'planning' ? info.planning : info.max) : barcodeTargetSpeed;
+            };
+            const firstModel = (jobs.find(j => j.qty > 0) || jobs[0] || {}).model || null;
+            const expectedTarget = forecastShiftTargetCore(win, byHourModel, firstModel, capFor, getDowntimeMultiplier);
+            const expectedOutput = expectedTotal + offPlanQty;
+
             return {
                 plan, win, byHour, byHourModel, baseline, rolling, co, startup, ending, jobStatus, changeovers, shiftActual,
                 planTotal: jobs.reduce((s, j) => s + j.qty, 0),
                 // รวมยอดเกินแผนของ Job ในแผน ยอด Job อื่นแยกเป็นนอกแผน
-                expectedTotal: jobStatus.reduce((s, j) => s + j.forecastQty, 0),
-                offPlanQty: rolling ? Math.max(0, rolling.actualTotal - jobStatus.reduce((s, j) => s + j.done, 0)) : 0
+                expectedTotal,
+                offPlanQty,
+                expectedOutput,
+                expectedTarget,
+                expectedEff: expectedTarget > 0 ? Math.round((expectedOutput / expectedTarget) * 100) : null
             };
         }
 
@@ -6171,10 +6211,12 @@ function doPost(e) {
                 const d = exp - plan;
                 const anyRolling = series.results.some(r => r.rolling);
                 const lines = [...new Set(series.results.map(r => r.plan.line))].length;
+                const totalTarget = sum('expectedTarget');
+                const totalEff = totalTarget > 0 ? Math.round((sum('expectedOutput') / totalTarget) * 100) : null;
                 totalHtml = `
                     <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex flex-wrap items-baseline justify-between gap-2">
                         <span class="font-bold text-indigo-700">รวม ${lines} ไลน์ (${series.results.length} แผน)</span>
-                        <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์และกะที่แสดง รวมยอดนอกแผน">Actual <b class="text-blue-700">${actual.toLocaleString()}</b></span> / ${anyRolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${exp.toLocaleString()}</b> / แผน ${plan.toLocaleString()} <b class="${d >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${d >= 0 ? '+' : ''}${d.toLocaleString()})</b>${off > 0 ? `<span class="text-amber-600 text-[11px]"> · นอกแผน ${off.toLocaleString()}</span>` : ''}</span>
+                        <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์และกะที่แสดง รวมยอดนอกแผน">Actual <b class="text-blue-700">${actual.toLocaleString()}</b></span> / ${anyRolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${exp.toLocaleString()}</b> / แผน ${plan.toLocaleString()} <b class="${d >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${d >= 0 ? '+' : ''}${d.toLocaleString()})</b>${totalEff !== null ? ` · <span title="ยอดที่คาดว่าได้ทั้งหมด (รวมนอกแผน) ÷ เป้าหมายทั้งกะ คิดแบบเดียวกับการ์ด Eff%">Eff คาด <b class="${forecastEffClass(totalEff)}">${totalEff}%</b></span>` : ''}${off > 0 ? `<span class="text-amber-600 text-[11px]"> · นอกแผน ${off.toLocaleString()}</span>` : ''}</span>
                     </div>`;
             }
             el.innerHTML = totalHtml + series.results.map(r => {
@@ -6195,7 +6237,7 @@ function doPost(e) {
                                 <span class="font-bold text-slate-700">Line ${escapeHtml(p.line)} · ${p.shift === 'Night' ? '🌙 ดึก' : '☀️ เช้า'}${p.ot ? ' + OT' : ''}</span>
                                 <button type="button" onclick="openForecastModal('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded-md text-[11px] font-bold text-indigo-600 bg-white border border-indigo-200 hover:bg-indigo-50 transition-colors" title="แก้ไขแผนนี้">✏️ แก้ไข</button>
                             </span>
-                            <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์ในช่วงกะนี้ รวมยอดนอกแผน">Actual <b class="text-blue-700">${Math.round(r.shiftActual).toLocaleString()}</b></span> / ${r.rolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${Math.round(r.expectedTotal).toLocaleString()}</b> / แผน ${r.planTotal.toLocaleString()} <b class="${diffCls}">(${diff >= 0 ? '+' : ''}${diff.toLocaleString()})</b></span>
+                            <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์ในช่วงกะนี้ รวมยอดนอกแผน">Actual <b class="text-blue-700">${Math.round(r.shiftActual).toLocaleString()}</b></span> / ${r.rolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${Math.round(r.expectedTotal).toLocaleString()}</b> / แผน ${r.planTotal.toLocaleString()} <b class="${diffCls}">(${diff >= 0 ? '+' : ''}${diff.toLocaleString()})</b>${r.expectedEff !== null ? ` · <span title="ยอดที่คาดว่าได้ ${Math.round(r.expectedOutput).toLocaleString()} (รวมนอกแผน) ÷ เป้าหมายทั้งกะ ${Math.round(r.expectedTarget).toLocaleString()} ชิ้น คิดแบบเดียวกับการ์ด Eff%">Eff คาด <b class="${forecastEffClass(r.expectedEff)}">${r.expectedEff}%</b></span>` : ''}</span>
                         </div>
                         ${forecastSequenceHtml(r)}
                         <div class="text-[10px] text-slate-400">ชั่วโมงแรกเสีย ~${Math.round(r.startup.min)} นาที${r.startup.n ? ` (${r.startup.n} กะ${r.startup.source === 'all' ? ' ทุกไลน์' : ''})` : ' (ยังไม่มีประวัติ)'} · ชั่วโมงสุดท้ายเสีย ~${Math.round(r.ending.min)} นาที${r.ending.n ? ` (${r.ending.n} กะ${r.ending.source === 'all' ? ' ทุกไลน์' : ''})` : ' (ยังไม่มีประวัติ)'} · เปลี่ยนรุ่น${r.co.source === 'fixed' ? 'กำหนด' : 'เฉลี่ย'} ${Math.round(r.co.min)} นาที/ครั้ง${r.co.n ? ` (${r.co.n} ครั้ง${r.co.source === 'all' ? ' ทุกไลน์' : ''})` : ''}${liveNote}${offPlan}</div>
