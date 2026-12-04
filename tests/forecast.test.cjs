@@ -240,7 +240,10 @@ vm.runInContext(`
   function forecastRateInfo() { return { rate: 1, source: 'line', n: 3 }; }
   function forecastEdgeInfo() { return { min: 0, n: 0, source: 'none' }; }
   var capacityMode = 'max'; var barcodeTargetSpeed = 60;
-  function findCapacityInfo() { return null; }
+  var capacityTable = {};
+  function findCapacityInfo(line, model) { return capacityTable[model] || null; }
+  const FORECAST_PLAN_CAPACITY_RATIO = 0.85;
+  ${extract('forecastPlanRateInfo')}
   function getDowntimeMultiplier() { return 1; }
   ${extract('forecastShiftTargetCore')}
   ${extract('forecastOffPlanItems')}
@@ -422,3 +425,20 @@ assert.equal(statsCtx.getForecastStats(D).rates.count, 1);
 assert.equal(statsCtx.lastChangeoverRange.endDate, '2026-11-19');
 
 console.log('forecast tests passed');
+
+// วางแผนใช้ Capacity ของรุ่น × 85% (ยังหักพัก/เปลี่ยนรุ่นเหมือนเดิม) ไม่มี Capacity ใช้ความเร็วจากประวัติ
+planCtx.forecastRateInfo = () => ({ rate: 1, source: 'line', n: 3 });
+planCtx.capacityTable.A = { max: 120, planning: 100 };
+let ri = planCtx.forecastPlanRateInfo({}, '4', 'A');
+assert.equal(ri.source, 'plan-capacity');
+assert.ok(Math.abs(ri.rate - 120 * 0.85 / 60) < 1e-9, '120 ชิ้น/ชม. × 85% = 1.7 ชิ้น/นาที');
+assert.equal(planCtx.forecastPlanRateInfo({}, '4', 'Z').source, 'line', 'ไม่มี Capacity ใช้ประวัติ');
+const capPlan = { date: D, shift: 'Day', line: '4', jobs: [{ job: 'J1', model: 'A', qty: 1000 }] };
+planCtx.scans = [];
+const histF = planCtx.computePlanForecast(capPlan, at(D, '08:00'), { extendLastJob: false });
+const capF = planCtx.computePlanForecast(capPlan, at(D, '08:00'), { extendLastJob: false, rateMode: 'capacity' });
+assert.equal(histF.jobStatus[0].rate.source, 'line', 'คาดการณ์ยังใช้ประวัติ');
+assert.equal(capF.jobStatus[0].rate.source, 'plan-capacity');
+assert.equal(Math.round(capF.jobStatus[0].forecastQty), 204, '120 นาที × 1.7');
+delete planCtx.capacityTable.A;
+console.log('plan capacity tests passed');

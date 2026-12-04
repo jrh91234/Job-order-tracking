@@ -5750,6 +5750,7 @@ function doPost(e) {
             line: 'ประวัติไลน์นี้',
             model: 'ประวัติรุ่นนี้ทุกไลน์',
             capacity: 'ตาราง Capacity',
+            'plan-capacity': 'Capacity × 85%',
             few: 'ประวัติน้อย',
             default: 'ค่าตั้งต้น'
         };
@@ -5813,6 +5814,14 @@ function doPost(e) {
             const few = lm || m;
             if (few && few.rate > 0) return { rate: few.rate, source: 'few', n: few.n };
             return { rate: (barcodeTargetSpeed || 0) / 60, source: 'default', n: 0 };
+        }
+
+        // ความเร็วที่ใช้วางแผน: Capacity (max) ของรุ่น × 85% · ไม่มี Capacity ใช้ความเร็วจากประวัติแทน
+        const FORECAST_PLAN_CAPACITY_RATIO = 0.85;
+        function forecastPlanRateInfo(stats, line, model) {
+            const cap = findCapacityInfo(line, model);
+            if (cap && cap.max > 0) return { rate: (cap.max * FORECAST_PLAN_CAPACITY_RATIO) / 60, source: 'plan-capacity', n: 0 };
+            return forecastRateInfo(stats, line, model);
         }
 
         // kind: 'start' = ชั่วโมงแรกของกะ · 'end' = ชั่วโมงสุดท้ายก่อนเลิก
@@ -5909,7 +5918,8 @@ function doPost(e) {
             const stats = getForecastStats(plan.date);
             const win = forecastShiftWindow(plan.date, plan.shift, plan.ot);
             const rateInfos = {};
-            const rateFor = model => (rateInfos[model] || (rateInfos[model] = forecastRateInfo(stats, plan.line, model))).rate;
+            const rateInfoFn = options && options.rateMode === 'capacity' ? forecastPlanRateInfo : forecastRateInfo;
+            const rateFor = model => (rateInfos[model] || (rateInfos[model] = rateInfoFn(stats, plan.line, model))).rate;
             const co = forecastChangeoverInfo(stats, plan.line);
             const startup = forecastEdgeInfo(stats, 'start', plan.line, plan.shift);
             const ending = forecastEdgeInfo(stats, 'end', plan.line, plan.shift);
@@ -6389,7 +6399,7 @@ function doPost(e) {
             return remaining + doneInShift;
         }
 
-        // จำนวนในแผน = เท่าที่กะนี้ผลิตได้ตาม Capacity Job ที่ทำไม่ทันถูกตัดเหลือเท่าที่ทำได้
+        // จำนวนในแผน = เท่าที่กะนี้ผลิตได้ตาม Capacity ของรุ่น × 85% Job ที่ทำไม่ทันถูกตัดเหลือเท่าที่ทำได้
         // Job หลังจากนั้นเป็น 0 (ไม่ได้ขึ้นกะนี้) ยกเว้น Job ที่ผู้ใช้กรอกจำนวนเอง (edited) ใช้ค่าที่กรอกตามเดิม
         // ใช้การจำลองเต็มกะเสมอ ไม่ใช้ยอดจริงหรือความเร็วสดระหว่างกะ
         function capForecastDraftToCapacity(d) {
@@ -6398,7 +6408,7 @@ function doPost(e) {
                 id: forecastPlanId(d.date, d.shift, d.line), date: d.date, shift: d.shift, line: d.line, ot: d.ot,
                 jobs: d.jobs.map(j => ({ job: j.job, model: j.model, qty: j.edited ? j.qty : j.want }))
             };
-            const status = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs, { extendLastJob: false }).jobStatus;
+            const status = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs, { extendLastJob: false, rateMode: 'capacity' }).jobStatus;
             d.jobs.forEach((j, i) => {
                 if (j.edited) { j.capped = false; return; }
                 const st = status[i];
@@ -6415,7 +6425,7 @@ function doPost(e) {
             const jobs = d.jobs.map(j => ({ job: j.job, model: j.model, qty: j.edited || d.preserveQty ? j.qty : j.want }));
             jobs.push({ job: probeKey, model: selected.model, qty: Number.MAX_SAFE_INTEGER });
             const plan = { id: forecastPlanId(d.date, d.shift, d.line), date: d.date, shift: d.shift, line: d.line, ot: d.ot, jobs };
-            const result = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs, { extendLastJob: false });
+            const result = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs, { extendLastJob: false, rateMode: 'capacity' });
             const probe = result.baseline.jobs.find(j => j.key === probeKey);
             const unknown = result.jobStatus.some(j => j.qty > 0 && j.forecastQty + 1e-6 < j.qty && !(j.rate && j.rate.rate > 0));
             return { unknown, qty: Math.floor((probe ? probe.produced : 0) + 1e-6), minutes: probe ? probe.workMinutes : 0 };
@@ -6443,7 +6453,7 @@ function doPost(e) {
                     : '<b>รุ่นที่เลือกเพิ่มไม่ทันในกะนี้</b> เวลาที่เหลือไม่พอหลังหักเวลาเปลี่ยนรุ่นหรือผลิต 1 ชิ้น';
             el.innerHTML = `<div class="rounded-xl border px-3 py-2 text-xs ${cls}">
                 <div>${message}</div>
-                <div class="mt-1 text-[10px] opacity-80">คำนวณจากแผนเต็มกะตามลำดับ Job หักเวลาพักและเปลี่ยนรุ่นแล้ว · จำนวนที่เพิ่มจริงไม่เกินยอดคงเหลือของ Job · เปลี่ยน Job เพื่อดูรุ่นอื่น</div>
+                <div class="mt-1 text-[10px] opacity-80">คำนวณจาก Capacity ของแต่ละรุ่น × 85% ตามลำดับ Job หักเวลาพักและเปลี่ยนรุ่นแล้ว · จำนวนที่เพิ่มจริงไม่เกินยอดคงเหลือของ Job · เปลี่ยน Job เพื่อดูรุ่นอื่น</div>
             </div>`;
         }
 
@@ -6526,6 +6536,8 @@ function doPost(e) {
             const calculationOpen = !!sumEl.querySelector('details[data-forecast-calculation][open]');
             const plan = { id: forecastPlanId(d.date, d.shift, d.line), date: d.date, shift: d.shift, line: d.line, ot: d.ot, jobs: d.jobs };
             const r = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs);
+            // ความเร็วที่ใช้ตัดจำนวนในแผน (Capacity × 85%) แสดงคู่กับความเร็วที่ใช้คาดการณ์
+            const planRates = computePlanForecast(plan, forecastShiftWindow(d.date, d.shift, d.ot).startMs, { extendLastJob: false, rateMode: 'capacity' }).jobStatus;
             const btn = 'w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-30 disabled:hover:bg-transparent';
             listEl.innerHTML = r.jobStatus.map((j, i) => {
                 const dj = d.jobs[i];
@@ -6533,12 +6545,17 @@ function doPost(e) {
                 const secPer = rate && rate.rate > 0 ? (60 / rate.rate).toFixed(1) : '-';
                 const src = rate ? FORECAST_RATE_SOURCE_TEXT[rate.source] + (rate.n ? ` ${rate.n} ชม.` : '') : '';
                 const warn = rate && (rate.source === 'default' || rate.source === 'few') ? 'text-amber-600' : 'text-slate-400';
+                const pr = planRates[i] && planRates[i].rate;
+                const planRateText = pr && pr.rate > 0
+                    ? `แผน ${(pr.rate * 60).toFixed(0)} ชิ้น/ชม. (${FORECAST_RATE_SOURCE_TEXT[pr.source]}${pr.source === 'plan-capacity' ? '' : ' · ไม่มี Capacity ของรุ่นนี้'})`
+                    : 'แผน: ไม่มีความเร็ว';
                 return `
                     <div class="flex items-center gap-2 p-2 rounded-xl border border-slate-100 bg-white">
                         <span class="w-6 text-center text-xs font-bold text-indigo-600">${i + 1}</span>
                         <div class="flex-1 min-w-0">
                             <div class="text-xs font-bold text-slate-700 truncate">${escapeHtml(j.key)} <span class="font-normal text-slate-400">· ${escapeHtml(j.model)}</span></div>
-                            <div class="text-[10px] ${warn}">${secPer} วิ/ชิ้น (${src})${j.done ? ` · ผลิตแล้ว ${j.done.toLocaleString()}` : ''} · ${dj.qty === 0 && !dj.edited ? `<span class="text-slate-500 font-bold">${rate && rate.rate > 0 ? 'เวลาไม่พอ ไม่ได้ขึ้นกะนี้' : 'ไม่มีความเร็วสำหรับคำนวณ'}</span>` : forecastJobStatusText(j)}</div>
+                            <div class="text-[10px] ${pr && pr.source === 'plan-capacity' ? 'text-slate-500' : 'text-amber-600'}">${planRateText}</div>
+                            <div class="text-[10px] ${warn}">คาดการณ์ ${secPer} วิ/ชิ้น (${src})${j.done ? ` · ผลิตแล้ว ${j.done.toLocaleString()}` : ''} · ${dj.qty === 0 && !dj.edited ? `<span class="text-slate-500 font-bold">${rate && rate.rate > 0 ? 'เวลาไม่พอ ไม่ได้ขึ้นกะนี้' : 'ไม่มีความเร็วสำหรับคำนวณ'}</span>` : forecastJobStatusText(j)}</div>
                             ${dj.edited
                                 ? `<div class="text-[10px] text-indigo-600">✍️ กรอกเอง (ไม่ตัดตาม Capacity) <button type="button" onclick="resetForecastJobQty(${i})" class="underline hover:text-indigo-800">คำนวณตาม Capacity</button></div>`
                                 : (dj.capped ? `<div class="text-[10px] text-amber-600">ตัดตาม Capacity ของกะ จากที่ต้องการ ${dj.want.toLocaleString()}</div>` : '')}
@@ -6570,7 +6587,8 @@ function doPost(e) {
                     · ชั่วโมงแรกของกะเสียค่ากลาง ${Math.round(r.startup.min)} นาที ${r.startup.n ? `(${r.startup.n} กะใน ${FORECAST_HISTORY_DAYS} วัน${r.startup.source === 'all' ? ' ใช้ค่าทุกไลน์เพราะไลน์นี้มีข้อมูลน้อย' : ''} รวมช่วงก่อนเริ่มสแกนและช่วงที่ยังเดินไม่เต็มสปีด)` : '(ยังไม่มีประวัติ)'}
                     · ชั่วโมงสุดท้ายก่อนเลิกเสียค่ากลาง ${Math.round(r.ending.min)} นาที ${r.ending.n ? `(${r.ending.n} กะ${r.ending.source === 'all' ? ' ใช้ค่าทุกไลน์' : ''} เช่น เก็บไลน์ / 5S ก่อนเลิก)` : '(ยังไม่มีประวัติ)'}
                     · เปลี่ยนรุ่น${r.co.source === 'fixed' ? 'กำหนด' : 'เฉลี่ย'}ของไลน์ ${Math.round(r.co.min)} นาที/ครั้ง ${r.co.source === 'fixed' ? '' : (r.co.n ? `(${r.co.n} ครั้งใน ${FORECAST_HISTORY_DAYS} วัน${r.co.source === 'all' ? ' ใช้ค่าทุกไลน์เพราะไลน์นี้มีข้อมูลน้อย' : ''})` : '(ยังไม่มีประวัติ)')}
-                    · ความเร็วแต่ละรุ่นใช้ค่ากลางของยอดต่อชั่วโมงที่เดินรุ่นนั้นทั้งชั่วโมงใน ${FORECAST_HISTORY_DAYS} วันล่าสุด
+                    · จำนวนในแผนตัดตาม Capacity (max) ของแต่ละรุ่น × 85% (ไม่มี Capacity ใช้ความเร็วจากประวัติ)
+                    · ยอดคาดการณ์ใช้ค่ากลางของยอดต่อชั่วโมงที่เดินรุ่นนั้นทั้งชั่วโมงใน ${FORECAST_HISTORY_DAYS} วันล่าสุด
                     ${r.rolling ? '· ระหว่างกะ: คิดต่อจากยอดคงเหลือจริง ชั่วโมงปัจจุบันใช้ความเร็ว 15 นาทีล่าสุด' : ''}
                 </p>`;
         }
