@@ -239,6 +239,10 @@ vm.runInContext(`
   function getForecastStats() { return { scansByLine: { '4': scans }, changeover: { byLine: {}, all: null } }; }
   function forecastRateInfo() { return { rate: 1, source: 'line', n: 3 }; }
   function forecastEdgeInfo() { return { min: 0, n: 0, source: 'none' }; }
+  var capacityMode = 'max'; var barcodeTargetSpeed = 60;
+  function findCapacityInfo() { return null; }
+  function getDowntimeMultiplier() { return 1; }
+  ${extract('forecastShiftTargetCore')}
   ${extract('forecastChangeoverInfo')}
   ${extract('simulateForecastCore')}
   ${extract('computePlanForecast')}
@@ -256,6 +260,8 @@ assert.equal(forecast.planTotal, 40);
 assert.equal(forecast.shiftActual, 0, 'ก่อนเริ่มกะยังไม่มียอดจริง');
 assert.equal(forecast.jobStatus[0].actual, 0);
 assert.equal(forecast.expectedTotal, 80, 'คาดการณ์เต็มกะเกินยอดแผนได้');
+assert.equal(forecast.expectedTarget, 120, 'เป้าเต็มกะ 2 ชม. × 60');
+assert.equal(forecast.expectedEff, Math.round((forecast.expectedOutput / 120) * 100));
 assert.equal(forecast.jobStatus[1].finishMs, at(D, '09:20'));
 assert.equal(forecast.byHour[at(D, '09:00')], 50, 'กราฟรวมยอดเกินแผน');
 forecast = planCtx.computePlanForecast(plan, at(D, '08:00'), { extendLastJob: false });
@@ -309,6 +315,7 @@ vm.runInContext(`
   function forecastJobStatusText() { return ''; }
   function forecastHM(ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   ${extract('forecastSequenceHtml')}
+  ${extract('forecastEffClass')}
   ${extract('renderForecastSummary')}
 `, summaryCtx);
 const summaryResult = (line, actual) => ({
