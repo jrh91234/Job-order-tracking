@@ -14,6 +14,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- SweetAlert2 -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="i18n-dict.js"></script>
+    <script src="i18n.js"></script>
     <!-- Google Fonts (Prompt for Thai) -->
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
@@ -4311,7 +4313,7 @@ function doPost(e) {
 
         // ข้อมูลประกอบที่หัวไฟล์ บอกว่าเป็นข้อมูลช่วงวันไหน ใช้ตัวกรองอะไร ส่งออกเมื่อไหร่
         function excelMetaRows(title, start, end) {
-            const optionText = sel => (sel && sel.selectedIndex >= 0) ? sel.options[sel.selectedIndex].text.trim() : '-';
+            const optionText = sel => (sel && sel.selectedIndex >= 0) ? optionOriginalText(sel.options[sel.selectedIndex]).trim() : '-';
             const range = start === end ? formatThaiDate(start) : `${formatThaiDate(start)} ถึง ${formatThaiDate(end)}`;
             const now = new Date();
             const pad = n => String(n).padStart(2, '0');
@@ -5309,7 +5311,7 @@ function doPost(e) {
                 confirmButtonColor: '#4f46e5',
                 preConfirm: () => {
                     const sel = document.getElementById('co-reason-cat');
-                    return { category: sel.value, categoryText: sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : sel.value, notes: document.getElementById('co-reason-notes').value.trim() };
+                    return { category: sel.value, categoryText: sel.options[sel.selectedIndex] ? optionOriginalText(sel.options[sel.selectedIndex]) : sel.value, notes: document.getElementById('co-reason-notes').value.trim() };
                 }
             }).then(res => {
                 if (res.isDenied && existing) {
@@ -8235,6 +8237,12 @@ function doPost(e) {
             return activeLine === 'All' || inc.line === 'All' || String(inc.line) === String(activeLine);
         }
 
+        // ข้อความภาษาไทยเดิมของ option แม้หน้าจอจะแสดงเป็นภาษาอื่นอยู่ (ใช้ตอนบันทึก/ออกรายงาน)
+        function optionOriginalText(opt) {
+            if (!opt) return '';
+            return window.I18N ? window.I18N.originalText(opt) : opt.text;
+        }
+
         function escapeHtml(str) {
             if (str === null || str === undefined) return '';
             return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -8573,7 +8581,7 @@ function doPost(e) {
             const line = document.getElementById('incident-line').value;
             const model = document.getElementById('incident-model').value;
             const category = document.getElementById('incident-category').value;
-            const categoryText = document.getElementById('incident-category').options[document.getElementById('incident-category').selectedIndex].text;
+            const categoryText = optionOriginalText(document.getElementById('incident-category').options[document.getElementById('incident-category').selectedIndex]);
             const notes = document.getElementById('incident-notes').value.trim();
             const jobSelect = document.getElementById('incident-job');
             const jobOrder = jobSelect ? jobSelect.value : '';
@@ -9503,7 +9511,7 @@ function doPost(e) {
         function getSelectedLabel(selectEl, fallback) {
             if (!selectEl) return fallback;
             const opt = selectEl.selectedOptions && selectEl.selectedOptions[0];
-            return opt ? opt.textContent.trim() : (selectEl.value || fallback);
+            return opt ? optionOriginalText(opt).trim() : (selectEl.value || fallback);
         }
 
         function getReportScope() {
