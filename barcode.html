@@ -5861,6 +5861,46 @@ function doPost(e) {
             return total;
         }
 
+        // รายการที่ผลิตนอกแผน: สแกนของ Job ที่ไม่อยู่ในแผน รวมตาม Job + รุ่น เรียงตามเวลาเริ่ม
+        function forecastOffPlanItems(scans, plannedKeys) {
+            const planned = new Set((plannedKeys || []).map(k => String(k || '').trim()));
+            const map = new Map();
+            (scans || []).forEach(s => {
+                const job = String(s.jobOrder || '').trim();
+                if (planned.has(job)) return;
+                const key = job + '\u0000' + (s.model || '');
+                const it = map.get(key) || { job, model: s.model || '', qty: 0, firstTs: s.ts, lastTs: s.ts };
+                it.qty += s.qty || 1;
+                it.firstTs = Math.min(it.firstTs, s.ts);
+                it.lastTs = Math.max(it.lastTs, s.ts);
+                map.set(key, it);
+            });
+            return [...map.values()].sort((a, b) => a.firstTs - b.firstTs);
+        }
+
+        const forecastOffPlanOpen = new Set();
+        function toggleForecastOffPlan(key) {
+            const list = [...document.querySelectorAll('[data-offplan-list]')].find(e => e.dataset.offplanList === key);
+            if (!list) return;
+            const open = list.classList.toggle('hidden') === false;
+            if (open) forecastOffPlanOpen.add(key); else forecastOffPlanOpen.delete(key);
+        }
+        function forecastOffPlanListHtml(key, items, showLine) {
+            const hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+            const rows = items.map(it => `
+                <tr class="border-t border-amber-100">
+                    ${showLine ? `<td class="py-0.5 pr-2 text-slate-500">L${escapeHtml(it.line)}</td>` : ''}
+                    <td class="py-0.5 pr-2 font-mono">${escapeHtml(it.job || '(ไม่มี Job)')}</td>
+                    <td class="py-0.5 pr-2 text-slate-500">${escapeHtml(it.model || '-')}</td>
+                    <td class="py-0.5 pr-2 text-right font-mono font-bold text-amber-700">${Math.round(it.qty).toLocaleString()}</td>
+                    <td class="py-0.5 text-slate-400 font-mono whitespace-nowrap">${hm(it.firstTs)}–${hm(it.lastTs)}</td>
+                </tr>`).join('');
+            return `<div data-offplan-list="${key}" class="${forecastOffPlanOpen.has(key) ? '' : 'hidden'} rounded-lg border border-amber-200 bg-amber-50/60 px-2 py-1.5 text-[11px] overflow-x-auto">
+                <div class="font-bold text-amber-700 mb-0.5">รายการที่ผลิตนอกแผน</div>
+                <table class="w-full"><thead><tr class="text-slate-400 text-left">${showLine ? '<th class="font-normal pr-2">ไลน์</th>' : ''}<th class="font-normal pr-2">Job</th><th class="font-normal pr-2">รุ่น</th><th class="font-normal pr-2 text-right">ชิ้น</th><th class="font-normal">เวลา</th></tr></thead><tbody>${rows}</tbody></table>
+            </div>`;
+        }
+
         function forecastEffClass(eff) {
             return eff === null ? 'text-slate-400' : eff < 80 ? 'text-rose-600' : eff < 95 ? 'text-amber-500' : 'text-emerald-600';
         }
@@ -6009,6 +6049,7 @@ function doPost(e) {
                 // รวมยอดเกินแผนของ Job ในแผน ยอด Job อื่นแยกเป็นนอกแผน
                 expectedTotal,
                 offPlanQty,
+                offPlanItems: rolling ? forecastOffPlanItems(shiftScans, jobs.map(j => j.key)) : [],
                 expectedOutput,
                 expectedTarget,
                 expectedEff: expectedTarget > 0 ? Math.round((expectedOutput / expectedTarget) * 100) : null
@@ -6216,8 +6257,8 @@ function doPost(e) {
                 totalHtml = `
                     <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 flex flex-wrap items-baseline justify-between gap-2">
                         <span class="font-bold text-indigo-700">รวม ${lines} ไลน์ (${series.results.length} แผน)</span>
-                        <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์และกะที่แสดง รวมยอดนอกแผน">Actual <b class="text-blue-700">${actual.toLocaleString()}</b></span> / ${anyRolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${exp.toLocaleString()}</b> / แผน ${plan.toLocaleString()} <b class="${d >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${d >= 0 ? '+' : ''}${d.toLocaleString()})</b>${totalEff !== null ? ` · <span title="ยอดที่คาดว่าได้ทั้งหมด (รวมนอกแผน) ÷ เป้าหมายทั้งกะ คิดแบบเดียวกับการ์ด Eff%">Eff คาด <b class="${forecastEffClass(totalEff)}">${totalEff}%</b></span>` : ''}${off > 0 ? `<span class="text-amber-600 text-[11px]"> · นอกแผน ${off.toLocaleString()}</span>` : ''}</span>
-                    </div>`;
+                        <span class="font-mono"><span title="ยอดสแกน OK ทุก Job ของไลน์และกะที่แสดง รวมยอดนอกแผน">Actual <b class="text-blue-700">${actual.toLocaleString()}</b></span> / ${anyRolling ? 'คาดว่าจบกะ' : 'คาดว่าได้'} <b class="text-slate-800">${exp.toLocaleString()}</b> / แผน ${plan.toLocaleString()} <b class="${d >= 0 ? 'text-emerald-600' : 'text-rose-600'}">(${d >= 0 ? '+' : ''}${d.toLocaleString()})</b>${totalEff !== null ? ` · <span title="ยอดที่คาดว่าได้ทั้งหมด (รวมนอกแผน) ÷ เป้าหมายทั้งกะ คิดแบบเดียวกับการ์ด Eff%">Eff คาด <b class="${forecastEffClass(totalEff)}">${totalEff}%</b></span>` : ''}${off > 0 ? ` · <button type="button" onclick="toggleForecastOffPlan('total')" class="text-amber-600 text-[11px] underline decoration-dotted hover:text-amber-700" title="คลิกเพื่อดูรายการ">นอกแผน ${off.toLocaleString()} ▾</button>` : ''}</span>
+                    </div>${off > 0 ? forecastOffPlanListHtml('total', series.results.flatMap(r => (r.offPlanItems || []).map(it => ({ ...it, line: r.plan.line }))).sort((a, b) => a.firstTs - b.firstTs), true) : ''}`;
             }
             el.innerHTML = totalHtml + series.results.map(r => {
                 const p = r.plan;
@@ -6229,7 +6270,7 @@ function doPost(e) {
                         : ' · ชั่วโมงนี้ใช้ความเร็วจากประวัติ')
                     : '';
                 const offPlan = r.offPlanQty > 0
-                    ? `<span class="text-amber-600"> · ผลิตนอกแผนแล้ว ${Math.round(r.offPlanQty).toLocaleString()} ชิ้น</span>` : '';
+                    ? ` · <button type="button" onclick="toggleForecastOffPlan('${escapeHtml(p.id)}')" class="text-amber-600 underline decoration-dotted hover:text-amber-700" title="คลิกเพื่อดูรายการ">ผลิตนอกแผนแล้ว ${Math.round(r.offPlanQty).toLocaleString()} ชิ้น ▾</button>` : '';
                 return `
                     <div class="rounded-xl border border-emerald-100 bg-emerald-50/40 px-3 py-2 space-y-1">
                         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -6241,6 +6282,7 @@ function doPost(e) {
                         </div>
                         ${forecastSequenceHtml(r)}
                         <div class="text-[10px] text-slate-400">ชั่วโมงแรกเสีย ~${Math.round(r.startup.min)} นาที${r.startup.n ? ` (${r.startup.n} กะ${r.startup.source === 'all' ? ' ทุกไลน์' : ''})` : ' (ยังไม่มีประวัติ)'} · ชั่วโมงสุดท้ายเสีย ~${Math.round(r.ending.min)} นาที${r.ending.n ? ` (${r.ending.n} กะ${r.ending.source === 'all' ? ' ทุกไลน์' : ''})` : ' (ยังไม่มีประวัติ)'} · เปลี่ยนรุ่น${r.co.source === 'fixed' ? 'กำหนด' : 'เฉลี่ย'} ${Math.round(r.co.min)} นาที/ครั้ง${r.co.n ? ` (${r.co.n} ครั้ง${r.co.source === 'all' ? ' ทุกไลน์' : ''})` : ''}${liveNote}${offPlan}</div>
+                        ${r.offPlanQty > 0 && (r.offPlanItems || []).length ? forecastOffPlanListHtml(escapeHtml(p.id), r.offPlanItems, false) : ''}
                         <div class="text-[10px] text-slate-400">คาดการณ์โดยสมมติว่าผลิตรุ่นของ Job สุดท้ายต่อจนจบกะ</div>
                         ${forecastCalculationDetails(r, p.jobs, openCalculations.has(p.id))}
                     </div>`;

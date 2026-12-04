@@ -243,6 +243,7 @@ vm.runInContext(`
   function findCapacityInfo() { return null; }
   function getDowntimeMultiplier() { return 1; }
   ${extract('forecastShiftTargetCore')}
+  ${extract('forecastOffPlanItems')}
   ${extract('forecastChangeoverInfo')}
   ${extract('simulateForecastCore')}
   ${extract('computePlanForecast')}
@@ -290,6 +291,10 @@ forecast = planCtx.computePlanForecast(plan, at(D, '09:45'));
 assert.equal(forecast.shiftActual, 57, 'ไม่นับข้อมูลหลังเวลาปัจจุบัน');
 assert.equal(forecast.jobStatus[0].actual, 37);
 assert.equal(forecast.jobStatus[1].actual, 15);
+assert.equal(forecast.offPlanQty, 5);
+assert.equal(forecast.offPlanItems.length, 1, 'รายการนอกแผนไม่รวม Job ก่อน/หลังกะ');
+assert.equal(forecast.offPlanItems[0].job, 'OTHER');
+assert.equal(forecast.offPlanItems[0].qty, 5);
 forecast = planCtx.computePlanForecast(plan, at(D, '10:00'));
 assert.equal(forecast.shiftActual, 64, 'กะจบแล้วยังแสดงยอด และไม่นับยอดเริ่มกะถัดไป');
 assert.equal(forecast.jobStatus[0].actual, 37);
