@@ -128,6 +128,117 @@
             border-bottom-right-radius: 1rem;
         }
 
+        /* ==========================================================
+           โหมดทีวี (?tv=1): จอเดียว 16:9 ไม่ต้องเลื่อน มี 2 ธีม สว่าง (ค่าเริ่มต้น) / มืด
+           ออกแบบที่ 1920×1080 แล้วย่อขยายทั้งเวทีให้พอดีจอ ตัวอักษรจึงสัดส่วนเท่ากันทุกขนาดทีวี
+           ========================================================== */
+        body.tv-mode { overflow: hidden; padding: 0 !important; }
+        body.tv-mode > header,
+        body.tv-mode > #refresh-banner,
+        body.tv-mode > main { display: none !important; }
+        #tv-wall {
+            --tv-bg: #eef2f7; --tv-card: #ffffff; --tv-border: #e2e8f0; --tv-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+            --tv-text: #0f172a; --tv-muted: #64748b; --tv-faint: #94a3b8; --tv-track: #e9eef5; --tv-grid: rgba(100,116,139,.15);
+            --tv-accent: #4f46e5; --tv-ok: #059669; --tv-warn: #d97706; --tv-bad: #e11d48; --tv-info: #0284c7; --tv-change: #7c3aed; --tv-idle: #94a3b8;
+            --tv-ok-soft: #ecfdf5; --tv-warn-soft: #fffbeb; --tv-bad-soft: #fff1f2; --tv-info-soft: #f0f9ff; --tv-change-soft: #f5f3ff; --tv-idle-soft: #f1f5f9;
+            position: fixed; inset: 0; z-index: 40; background: var(--tv-bg); color: var(--tv-text); overflow: hidden;
+            font-variant-numeric: tabular-nums;
+        }
+        #tv-wall[data-theme="dark"] {
+            --tv-bg: #070b14; --tv-card: #0f1626; --tv-border: #1c2638; --tv-shadow: none;
+            --tv-text: #e8edf6; --tv-muted: #8b98ae; --tv-faint: #5b6780; --tv-track: #1a2335; --tv-grid: rgba(139,152,174,.14);
+            --tv-accent: #818cf8; --tv-ok: #34d399; --tv-warn: #fbbf24; --tv-bad: #fb7185; --tv-info: #38bdf8; --tv-change: #a78bfa; --tv-idle: #64748b;
+            --tv-ok-soft: rgba(52,211,153,.12); --tv-warn-soft: rgba(251,191,36,.12); --tv-bad-soft: rgba(251,113,133,.14); --tv-info-soft: rgba(56,189,248,.12); --tv-change-soft: rgba(167,139,250,.14); --tv-idle-soft: rgba(100,116,139,.14);
+        }
+        #tv-wall *, #tv-wall *::before, #tv-wall *::after { box-sizing: border-box; }
+        #tv-wall[hidden] { display: none; }
+        .tv-stage {
+            position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center center;
+            display: grid; grid-template-rows: 76px 190px 1fr 300px; gap: 20px; padding: 24px 32px 28px;
+        }
+        .tv-card { background: var(--tv-card); border: 1px solid var(--tv-border); border-radius: 20px; box-shadow: var(--tv-shadow); padding: 22px 26px; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+        .tv-eyebrow { font-size: 17px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tv-muted); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+        .tv-eyebrow .tv-sub { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--tv-faint); font-size: 16px; }
+        .tv-header { display: flex; align-items: center; gap: 22px; }
+        .tv-logo { height: 56px; width: 56px; border-radius: 14px; object-fit: cover; background: #fff; border: 1px solid var(--tv-border); }
+        .tv-brand { font-size: 32px; font-weight: 700; letter-spacing: .02em; line-height: 1.05; }
+        .tv-brand small { display: block; font-size: 16px; font-weight: 500; color: var(--tv-muted); letter-spacing: .14em; text-transform: uppercase; margin-top: 4px; }
+        .tv-live { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; background: var(--tv-ok-soft); color: var(--tv-ok); font-weight: 700; font-size: 17px; letter-spacing: .12em; }
+        .tv-live-dot { width: 11px; height: 11px; border-radius: 50%; background: currentColor; animation: pulse-green 1.6s infinite; }
+        .tv-live.is-stale { background: var(--tv-warn-soft); color: var(--tv-warn); }
+        .tv-live.is-stale .tv-live-dot { animation: none; }
+        .tv-header-right { margin-left: auto; display: flex; align-items: center; gap: 28px; }
+        .tv-shift { text-align: right; font-size: 22px; font-weight: 600; line-height: 1.2; }
+        .tv-shift small { display: block; color: var(--tv-muted); font-size: 17px; font-weight: 500; }
+        .tv-clock { font-size: 56px; font-weight: 700; letter-spacing: .02em; line-height: 1; min-width: 250px; text-align: right; }
+        .tv-clock .tv-sec { font-size: 30px; color: var(--tv-faint); margin-left: 4px; }
+        .tv-tools { display: flex; gap: 8px; opacity: .25; transition: opacity .2s; }
+        .tv-tools:hover, .tv-tools:focus-within { opacity: 1; }
+        .tv-tool { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--tv-card); border: 1px solid var(--tv-border); color: var(--tv-muted); cursor: pointer; }
+        .tv-tool:hover { color: var(--tv-accent); }
+        .tv-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; }
+        .tv-kpi { position: relative; justify-content: space-between; }
+        .tv-kpi::before { content: ''; position: absolute; left: 0; top: 22px; bottom: 22px; width: 5px; border-radius: 0 4px 4px 0; background: var(--kpi-color, var(--tv-accent)); }
+        .tv-kpi-value { font-size: 84px; font-weight: 700; line-height: 1; letter-spacing: -.02em; color: var(--kpi-color, var(--tv-text)); white-space: nowrap; }
+        .tv-kpi-value .tv-unit { font-size: 28px; font-weight: 600; color: var(--tv-muted); margin-left: 8px; letter-spacing: 0; }
+        .tv-kpi-foot { font-size: 18px; color: var(--tv-muted); display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tv-kpi-foot b { color: var(--tv-text); font-weight: 600; }
+        .tv-spark { height: 34px; width: 140px; margin-left: auto; flex-shrink: 0; }
+        .tv-middle { display: grid; grid-template-columns: 1.55fr 1fr; gap: 20px; min-height: 0; }
+        .tv-bottom { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 20px; min-height: 0; }
+        .tv-chart-wrap { position: relative; flex: 1 1 auto; min-height: 0; margin-top: 14px; }
+        .tv-legend { display: flex; gap: 22px; font-size: 16px; color: var(--tv-muted); font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: auto; }
+        .tv-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 8px; vertical-align: -2px; }
+        .tv-legend i.line { height: 4px; border-radius: 2px; vertical-align: 4px; width: 22px; }
+        .tv-list { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+        .tv-line { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 18px; padding: 10px 18px; border-radius: 14px; background: var(--st-soft, var(--tv-idle-soft)); border-left: 6px solid var(--st, var(--tv-idle)); }
+        .tv-line-name { font-size: 30px; font-weight: 700; }
+        .tv-line-main { min-width: 0; }
+        .tv-line-state { font-size: 21px; font-weight: 700; color: var(--st, var(--tv-idle)); display: flex; align-items: center; gap: 10px; }
+        .tv-line-state .tv-dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
+        .tv-line.is-alert .tv-dot { animation: pulse-green 1.2s infinite; }
+        .tv-line-meta { font-size: 17px; color: var(--tv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+        .tv-line-nums { text-align: right; white-space: nowrap; }
+        .tv-line-qty { font-size: 32px; font-weight: 700; line-height: 1.05; }
+        .tv-line-eff { font-size: 17px; font-weight: 600; color: var(--tv-muted); }
+        #tv-lines { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 10px; }
+        #tv-lines .tv-line { min-height: 0; padding-top: 6px; padding-bottom: 6px; }
+        .tv-row { display: grid; align-items: center; gap: 14px; font-size: 19px; }
+        .tv-job { grid-template-columns: minmax(0, 1fr) 210px 70px; }
+        .tv-job-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tv-job-name small { display: block; font-weight: 500; font-size: 15px; color: var(--tv-muted); }
+        .tv-bar { height: 12px; border-radius: 999px; background: var(--tv-track); overflow: hidden; }
+        .tv-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--bar, var(--tv-accent)); transition: width .8s ease; }
+        .tv-pct { text-align: right; font-weight: 700; }
+        .tv-model { grid-template-columns: 170px 1fr 92px; }
+        .tv-model-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tv-model .tv-bar { height: 18px; border-radius: 6px; }
+        .tv-model .tv-bar > span { border-radius: 6px; }
+        .tv-inc { grid-template-columns: 74px 70px minmax(0, 1fr) auto; padding: 8px 0; border-bottom: 1px solid var(--tv-border); }
+        .tv-inc:last-child { border-bottom: 0; }
+        .tv-inc-time { font-weight: 700; color: var(--tv-muted); }
+        .tv-inc-line { font-weight: 700; }
+        .tv-inc-cat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tv-pill { display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 999px; font-size: 16px; font-weight: 700; background: var(--tv-bad-soft); color: var(--tv-bad); white-space: nowrap; }
+        .tv-pill.is-open { background: var(--tv-bad); color: #fff; }
+        .tv-more { font-size: 16px; color: var(--tv-faint); font-weight: 600; margin-top: auto; padding-top: 6px; }
+        .tv-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--tv-faint); font-size: 20px; font-weight: 500; }
+        .tv-stale-banner { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--tv-warn); color: #fff; font-weight: 700; font-size: 18px; padding: 6px 22px; border-radius: 999px; }
+        .tv-stale-banner[hidden] { display: none; }
+        .tv-st-running  { --st: var(--tv-ok);     --st-soft: var(--tv-ok-soft); }
+        .tv-st-stalled  { --st: var(--tv-bad);    --st-soft: var(--tv-bad-soft); }
+        .tv-st-break    { --st: var(--tv-info);   --st-soft: var(--tv-info-soft); }
+        .tv-st-changing { --st: var(--tv-change); --st-soft: var(--tv-change-soft); }
+        .tv-st-idle     { --st: var(--tv-idle);   --st-soft: var(--tv-idle-soft); }
+        #tv-lines.is-compact { grid-template-columns: 1fr 1fr; gap: 8px; }
+        .tv-list.is-compact .tv-line { grid-template-columns: 62px 1fr auto; padding: 6px 12px; gap: 10px; }
+        .tv-list.is-compact .tv-line-name { font-size: 22px; }
+        .tv-list.is-compact .tv-line-state { font-size: 17px; }
+        .tv-list.is-compact .tv-line-meta { font-size: 14px; }
+        .tv-list.is-compact .tv-line-qty { font-size: 22px; }
+        .tv-list.is-compact .tv-line-eff { font-size: 14px; }
+        #tv-lines .tv-more { grid-column: 1 / -1; padding-top: 0; }
+        @media (prefers-reduced-motion: reduce) { #tv-wall * { animation: none !important; transition: none !important; } }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-900 pb-12 min-h-screen">
@@ -151,6 +262,10 @@
                 <span id="last-updated" class="text-xs bg-indigo-600/80 border border-indigo-500 px-3 py-1 rounded-full text-indigo-100 hidden">
                     Updated: -
                 </span>
+                <a href="barcode.html?tv=1" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-all border border-indigo-500/50 flex items-center gap-1.5 text-xs font-semibold shadow-md active:scale-95" title="เปิดหน้าจอสรุปสำหรับทีวี">
+                    <i data-lucide="tv" class="w-4 h-4"></i>
+                    <span>TV Mode</span>
+                </a>
                 <a href="index.html" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-all border border-indigo-500/50 flex items-center gap-1.5 text-xs font-semibold shadow-md active:scale-95">
                     <i data-lucide="arrow-left" class="w-4 h-4"></i>
                     <span>กลับไป Job Monitor</span>
@@ -743,6 +858,88 @@
         </div>
 
     </main>
+
+    <!-- โหมดทีวี (?tv=1) จอเดียวสรุปทุกอย่าง แสดงเมื่อเปิดด้วย ?tv=1 เท่านั้น -->
+    <div id="tv-wall" hidden data-theme="light">
+        <div class="tv-stage" id="tv-stage">
+            <div class="tv-header">
+                <img src="Logo JR.jpg" alt="" class="tv-logo">
+                <div class="tv-brand">H9 Production<small>Real-time Production Board</small></div>
+                <span class="tv-live" id="tv-live"><span class="tv-live-dot"></span><span id="tv-live-text">LIVE</span></span>
+                <div class="tv-header-right">
+                    <div class="tv-shift"><span id="tv-shift-name">-</span><small id="tv-date">-</small></div>
+                    <div class="tv-clock" id="tv-clock">--:--</div>
+                    <div class="tv-tools">
+                        <button type="button" class="tv-tool" onclick="toggleTvTheme()" title="สลับธีมสว่าง / มืด"><i data-lucide="sun-moon" class="w-5 h-5"></i></button>
+                        <button type="button" class="tv-tool" onclick="toggleTvFullscreen()" title="เต็มจอ"><i data-lucide="maximize" class="w-5 h-5"></i></button>
+                        <button type="button" class="tv-tool" onclick="exitTvMode()" title="ออกจากโหมดทีวี"><i data-lucide="x" class="w-5 h-5"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tv-kpis">
+                <div class="tv-card tv-kpi" id="tv-kpi-output">
+                    <div class="tv-eyebrow">ยอดผลิตกะนี้</div>
+                    <div class="tv-kpi-value"><span data-v>0</span><span class="tv-unit">PCS</span></div>
+                    <div class="tv-kpi-foot" data-f>-</div>
+                </div>
+                <div class="tv-card tv-kpi" id="tv-kpi-eff">
+                    <div class="tv-eyebrow">ประสิทธิภาพ (Eff%)</div>
+                    <div class="tv-kpi-value"><span data-v>-</span></div>
+                    <div class="tv-kpi-foot" data-f>-</div>
+                </div>
+                <div class="tv-card tv-kpi" id="tv-kpi-speed">
+                    <div class="tv-eyebrow">ความเร็วเฉลี่ย</div>
+                    <div class="tv-kpi-value"><span data-v>0</span><span class="tv-unit">PCS/HR</span></div>
+                    <div class="tv-kpi-foot"><span data-f>-</span><svg class="tv-spark" id="tv-spark" viewBox="0 0 140 34" preserveAspectRatio="none"></svg></div>
+                </div>
+                <div class="tv-card tv-kpi" id="tv-kpi-downtime">
+                    <div class="tv-eyebrow">เวลาที่สูญเสีย</div>
+                    <div class="tv-kpi-value"><span data-v>0</span><span class="tv-unit">MIN</span></div>
+                    <div class="tv-kpi-foot" data-f>-</div>
+                </div>
+                <div class="tv-card tv-kpi" id="tv-kpi-people">
+                    <div class="tv-eyebrow">กำลังคน</div>
+                    <div class="tv-kpi-value"><span data-v>-</span></div>
+                    <div class="tv-kpi-foot" data-f>-</div>
+                </div>
+            </div>
+
+            <div class="tv-middle">
+                <div class="tv-card">
+                    <div class="tv-eyebrow">ยอดผลิตรายชั่วโมงเทียบเป้า
+                        <span class="tv-legend">
+                            <span><i style="background:var(--tv-ok)"></i>ถึงเป้า</span>
+                            <span><i style="background:var(--tv-warn)"></i>ต่ำกว่าเป้า</span>
+                            <span><i style="background:var(--tv-accent);opacity:.45"></i>ชั่วโมงปัจจุบัน</span>
+                            <span><i class="line" style="background:var(--tv-text)"></i>เป้าหมาย</span>
+                        </span>
+                    </div>
+                    <div class="tv-chart-wrap"><canvas id="tv-hourly-chart"></canvas></div>
+                </div>
+                <div class="tv-card">
+                    <div class="tv-eyebrow">สถานะไลน์<span class="tv-sub" id="tv-lines-sub"></span></div>
+                    <div class="tv-list" id="tv-lines"></div>
+                </div>
+            </div>
+
+            <div class="tv-bottom">
+                <div class="tv-card">
+                    <div class="tv-eyebrow">ความคืบหน้า Job Order<span class="tv-sub">ยอดสะสม / แผน</span></div>
+                    <div class="tv-list" id="tv-jobs"></div>
+                </div>
+                <div class="tv-card">
+                    <div class="tv-eyebrow">ยอดผลิตรายรุ่น</div>
+                    <div class="tv-list" id="tv-models"></div>
+                </div>
+                <div class="tv-card">
+                    <div class="tv-eyebrow">เหตุการณ์ที่ทำให้เสียเวลา<span class="tv-sub" id="tv-inc-sub"></span></div>
+                    <div class="tv-list" id="tv-incidents" style="gap:0"></div>
+                </div>
+            </div>
+            <div class="tv-stale-banner" id="tv-stale" hidden>ข้อมูลไม่อัปเดตเกิน 5 นาที กำลังลองเชื่อมต่อใหม่</div>
+        </div>
+    </div>
 
     <!-- Settings Modal -->
     <div id="config-modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
@@ -2039,6 +2236,7 @@ function doPost(e) {
         }
 
         function applyFilters() {
+            if (TV_MODE && typeof tvSyncFilters === 'function') tvSyncFilters();
             const activeStartDate = els.filterStartDate.value;
             const activeEndDate = els.filterEndDate.value;
             const activeShift = els.filterShift.value;
@@ -2080,6 +2278,10 @@ function doPost(e) {
             renderShiftTransferTable();
             renderJobProgressTable();
             renderIncidentDowntime();
+
+            if (TV_MODE && typeof renderTvWall === 'function') {
+                try { renderTvWall(); } catch (e) { console.error('TV wall render failed', e); }
+            }
         }
 
         // ==========================================
@@ -12240,6 +12442,384 @@ function doPost(e) {
             const match = url.match(/[#&?]gid=([0-9]+)/);
             return match ? match[1] : '0';
         }
+    </script>
+    <script>
+        // ==========================================
+        // โหมดทีวี (?tv=1): จอเดียวสรุปกะปัจจุบัน ใช้ข้อมูลและสูตรชุดเดียวกับหน้าปกติทั้งหมด
+        // ธีมสว่างเป็นค่าเริ่มต้น สลับเป็นมืดได้ (?theme=dark หรือปุ่มมุมขวาบน) และจำค่าไว้ในเครื่อง
+        // ==========================================
+        const TV_THEME_KEY = 'tv_theme';
+        const TV_STALE_MS = 5 * 60000;
+        const TV_LIMITS = { lines: 4, linesCompact: 8, jobs: 4, models: 6, incidents: 5 };
+        let tvChart = null;
+        let tvLastDataMs = 0;
+        let tvWakeLock = null;
+        let tvLastDateText = '';
+
+        function tvEl(id) { return document.getElementById(id); }
+        function tvVar(name) { return getComputedStyle(tvEl('tv-wall')).getPropertyValue(name).trim(); }
+        function tvFmt(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
+        function tvHM(ms) { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+        function tvLocale() {
+            const l = window.I18N ? I18N.lang() : 'th';
+            return l === 'en' ? 'en-GB' : l === 'zh' ? 'zh-CN' : 'th-TH';
+        }
+        function tvEffColor(eff) {
+            if (eff === null || eff === undefined || !isFinite(eff)) return 'var(--tv-faint)';
+            return eff < 80 ? 'var(--tv-bad)' : eff < 95 ? 'var(--tv-warn)' : 'var(--tv-ok)';
+        }
+
+        // กะปัจจุบันตามนาฬิกา: 08:00-19:59 กะเช้า, 20:00-07:59 กะดึก (หลังเที่ยงคืนนับเป็นวันผลิตของเมื่อวาน)
+        function tvCurrentShift() {
+            const d = new Date();
+            const h = d.getHours();
+            let shift = 'Day';
+            if (h < 8) { d.setDate(d.getDate() - 1); shift = 'Night'; }
+            else if (h >= 20) shift = 'Night';
+            return { date: toLocalDateKey(d), shift };
+        }
+
+        // ทีวีแสดงกะปัจจุบันเสมอ ตั้งตัวกรองใหม่ทุกรอบ เพื่อให้ข้ามกะ/ข้ามวันเองโดยไม่ต้องมีคนกด
+        function tvSyncFilters() {
+            const cur = tvCurrentShift();
+            els.filterStartDate.value = cur.date;
+            els.filterEndDate.value = cur.date;
+            els.filterShift.value = cur.shift;
+            [els.filterLine, els.filterJob, els.filterModel].forEach(sel => { if (sel) sel.value = 'All'; });
+        }
+
+        function tvInitialTheme() {
+            try {
+                const q = new URLSearchParams(location.search).get('theme');
+                if (q === 'dark' || q === 'light') return q;
+                return localStorage.getItem(TV_THEME_KEY) === 'dark' ? 'dark' : 'light';
+            } catch (e) { return 'light'; }
+        }
+
+        function applyTvTheme(theme) {
+            tvEl('tv-wall').dataset.theme = theme === 'dark' ? 'dark' : 'light';
+            try { localStorage.setItem(TV_THEME_KEY, tvEl('tv-wall').dataset.theme); } catch (e) { /* ไม่จำก็ได้ */ }
+            // สีกราฟอ่านจากตัวแปร CSS ของธีม จึงต้องสร้างกราฟใหม่
+            if (tvChart) { tvChart.destroy(); tvChart = null; }
+            renderTvHourly();
+        }
+        function toggleTvTheme() { applyTvTheme(tvEl('tv-wall').dataset.theme === 'dark' ? 'light' : 'dark'); }
+
+        function toggleTvFullscreen() {
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+            const root = document.documentElement;
+            const req = root.requestFullscreen || root.webkitRequestFullscreen;
+            if (req) req.call(root);
+        }
+
+        function exitTvMode() {
+            const url = new URL(location.href);
+            url.searchParams.delete('tv');
+            url.searchParams.delete('theme');
+            location.href = url.toString();
+        }
+
+        // ออกแบบไว้ที่ 1920×1080 แล้วย่อ/ขยายทั้งเวทีให้พอดีจอ
+        function fitTvStage() {
+            const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+            tvEl('tv-stage').style.transform = `translate(-50%, -50%) scale(${scale})`;
+        }
+
+        // กันจอทีวีดับเอง (ถ้าเบราว์เซอร์รองรับ)
+        async function tvRequestWakeLock() {
+            try {
+                if ('wakeLock' in navigator && document.visibilityState === 'visible' && !tvWakeLock) {
+                    tvWakeLock = await navigator.wakeLock.request('screen');
+                    tvWakeLock.addEventListener('release', () => { tvWakeLock = null; });
+                }
+            } catch (e) { /* ไม่รองรับหรือไม่อนุญาต */ }
+        }
+
+        function tvTick() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            tvEl('tv-clock').innerHTML = `${hh}:${mm}<span class="tv-sec">${ss}</span>`;
+
+            const cur = tvCurrentShift();
+            const dateText = `${cur.shift}|${cur.date}|${tvLocale()}`;
+            if (dateText !== tvLastDateText) {
+                tvLastDateText = dateText;
+                tvEl('tv-shift-name').textContent = cur.shift === 'Day' ? '☀️ กะเช้า (Day Shift)' : '🌙 กะดึก (Night Shift)';
+                const [y, m, d] = cur.date.split('-').map(Number);
+                tvEl('tv-date').textContent = new Date(y, m - 1, d).toLocaleDateString(tvLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+            }
+
+            const stale = tvLastDataMs > 0 && Date.now() - tvLastDataMs > TV_STALE_MS;
+            tvEl('tv-live').classList.toggle('is-stale', stale);
+            tvEl('tv-live-text').textContent = stale ? 'OFFLINE' : 'LIVE';
+            tvEl('tv-stale').hidden = !stale;
+        }
+
+        function setTvKpi(id, value, foot, color) {
+            const card = tvEl(id);
+            card.querySelector('[data-v]').textContent = value;
+            card.querySelector('[data-f]').innerHTML = foot;
+            card.style.setProperty('--kpi-color', color || '');
+            if (!color) card.style.removeProperty('--kpi-color');
+        }
+
+        function renderTvSpark(values) {
+            const svg = tvEl('tv-spark');
+            const pts = values.filter(v => v !== null);
+            if (pts.length < 2) { svg.innerHTML = ''; return; }
+            const max = Math.max(...pts, 1);
+            const step = 140 / (pts.length - 1);
+            const coords = pts.map((v, i) => `${(i * step).toFixed(1)},${(32 - (v / max) * 28).toFixed(1)}`);
+            svg.innerHTML = `<polygon points="0,34 ${coords.join(' ')} 140,34" fill="var(--tv-accent)" opacity=".12"></polygon>
+                <polyline points="${coords.join(' ')}" fill="none" stroke="var(--tv-accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>`;
+        }
+
+        // วาดตัวเลขเหนือแท่งกราฟ (อ่านจากไกลได้โดยไม่ต้องดูแกน)
+        const tvBarValuePlugin = {
+            id: 'tvBarValues',
+            afterDatasetsDraw(chart) {
+                const meta = chart.getDatasetMeta(0);
+                const data = chart.data.datasets[0].data;
+                const ctx = chart.ctx;
+                ctx.save();
+                ctx.font = '600 15px Prompt, sans-serif';
+                ctx.fillStyle = tvVar('--tv-text');
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                meta.data.forEach((bar, i) => {
+                    if (!data[i]) return;
+                    ctx.fillText(tvFmt(data[i]), bar.x, bar.y - 6);
+                });
+                ctx.restore();
+            }
+        };
+
+        function renderTvHourly() {
+            const sum = lastHourlySummary;
+            const canvas = tvEl('tv-hourly-chart');
+            if (!sum || !canvas || !window.Chart) return;
+            const ok = tvVar('--tv-ok'), warn = tvVar('--tv-warn'), accent = tvVar('--tv-accent');
+            const lastActive = sum.actuals.reduce((last, v, i) => v > 0 ? i : last, -1);
+            const colors = sum.actuals.map((v, i) => {
+                if (!sum.completed[i]) return accent + '99';
+                return v >= (sum.targets[i] || 0) ? ok : warn;
+            });
+            const data = {
+                labels: sum.hourLabels,
+                datasets: [
+                    { type: 'bar', label: 'ยอดจริง', data: sum.actuals.map((v, i) => i <= lastActive ? v : null), backgroundColor: colors, borderRadius: 8, maxBarThickness: 64, order: 2 },
+                    { type: 'line', label: 'เป้าหมาย', data: sum.targets.map(v => v || null), borderColor: tvVar('--tv-text'), borderWidth: 3, pointRadius: 0, stepped: 'middle', spanGaps: false, order: 1 }
+                ]
+            };
+            if (tvChart) {
+                tvChart.data = data;
+                tvChart.update('none');
+                return;
+            }
+            const muted = tvVar('--tv-muted'), grid = tvVar('--tv-grid');
+            tvChart = new Chart(canvas.getContext('2d'), {
+                data,
+                plugins: [tvBarValuePlugin],
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    layout: { padding: { top: 26 } },
+                    plugins: { legend: { display: false }, tooltip: { enabled: false } },
+                    scales: {
+                        x: { grid: { display: false }, border: { color: grid }, ticks: { color: muted, font: { size: 15, family: 'Prompt' }, maxRotation: 0, autoSkip: false } },
+                        y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: muted, font: { size: 15, family: 'Prompt' }, maxTicksLimit: 6 } }
+                    }
+                }
+            });
+        }
+
+        const TV_LINE_STATE = {
+            running:  { cls: 'tv-st-running',  text: () => 'กำลังผลิต' },
+            stalled:  { cls: 'tv-st-stalled',  text: s => `หยุดนิ่ง ${s.idleMin} นาที`, alert: true },
+            break:    { cls: 'tv-st-break',    text: () => 'พัก' },
+            idle:     { cls: 'tv-st-idle',     text: () => 'ไม่มีการผลิต' },
+            changing: { cls: 'tv-st-changing', text: s => `เปลี่ยนรุ่น → ${escapeHtml(s.toModel || '')}`, alert: true }
+        };
+
+        function renderTvLines(date, shift, sum) {
+            const lastByLine = {};
+            const shiftLines = new Set();
+            processedScans.forEach(s => {
+                if (String(s.status || '').toUpperCase() !== 'OK' || !s.line || s.line === '-') return;
+                if (s.prodDate === date && s.shift === shift) shiftLines.add(s.line);
+                if (!lastByLine[s.line] || s.ts > lastByLine[s.line].ts) lastByLine[s.line] = s;
+            });
+            const changing = getChangingByLine('All');
+            Object.keys(changing).forEach(l => shiftLines.add(l));
+            const lines = [...shiftLines].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
+            const byLine = {};
+            ((sum && sum.byLine) || []).forEach(b => { byLine[b.line] = b; });
+
+            let running = 0;
+            const items = lines.map(line => {
+                const last = lastByLine[line];
+                let st;
+                if (changing[line]) st = { state: 'changing', idleMin: 0, toModel: changing[line].toModel };
+                else st = getLineLiveStatus(last);
+                if (st.state === 'running') running++;
+                const def = TV_LINE_STATE[st.state] || TV_LINE_STATE.idle;
+                const stat = byLine[line] || { qty: 0, eff: null };
+                const eff = stat.eff === null || stat.eff === undefined ? null : Math.round(stat.eff);
+                const meta = last
+                    ? [escapeHtml(last.model || '-'), last.jobOrder && last.jobOrder !== 'MANUAL_MODE' ? escapeHtml(last.jobOrder) : '', `สแกนล่าสุด ${tvHM(last.ts)}`].filter(Boolean).join(' · ')
+                    : '-';
+                return `<div class="tv-line ${def.cls}${def.alert ? ' is-alert' : ''}">
+                    <div class="tv-line-name">L${escapeHtml(line)}</div>
+                    <div class="tv-line-main">
+                        <div class="tv-line-state"><span class="tv-dot"></span>${def.text(st)}</div>
+                        <div class="tv-line-meta">${meta}</div>
+                    </div>
+                    <div class="tv-line-nums">
+                        <div class="tv-line-qty">${tvFmt(stat.qty)}</div>
+                        <div class="tv-line-eff" style="color:${tvEffColor(eff)}">${eff === null ? 'Eff -' : `Eff ${eff}%`}</div>
+                    </div>
+                </div>`;
+            });
+
+            const list = tvEl('tv-lines');
+            const compact = items.length > TV_LIMITS.lines;
+            const limit = compact ? TV_LIMITS.linesCompact : TV_LIMITS.lines;
+            list.classList.toggle('is-compact', compact);
+            list.style.gridTemplateRows = `repeat(${compact ? TV_LIMITS.linesCompact / 2 : TV_LIMITS.lines}, minmax(0, 1fr))${items.length > limit ? ' auto' : ''}`;
+            list.innerHTML = items.length
+                ? items.slice(0, limit).join('') + (items.length > limit ? `<div class="tv-more">+${items.length - limit} ไลน์</div>` : '')
+                : '<div class="tv-empty">ยังไม่มีการสแกนในกะนี้</div>';
+            tvEl('tv-lines-sub').textContent = lines.length ? `เดิน ${running} / ${lines.length} ไลน์` : '';
+        }
+
+        function renderTvJobs() {
+            const RANK = { changing: 5, running: 4, stalled: 3, onbreak: 2 };
+            const rows = buildJobProgressRows()
+                .filter(r => r.live || r.period > 0)
+                .sort((a, b) => (RANK[b.status] || 0) - (RANK[a.status] || 0) || b.lastTs - a.lastTs);
+            const el = tvEl('tv-jobs');
+            if (!rows.length) { el.innerHTML = '<div class="tv-empty">ยังไม่มี Job ที่เดินในกะนี้</div>'; return; }
+            el.innerHTML = rows.slice(0, TV_LIMITS.jobs).map(r => {
+                const pct = r.progress === null ? null : Math.floor(r.progress);
+                const color = r.status === 'stalled' ? 'var(--tv-bad)' : r.status === 'changing' ? 'var(--tv-change)' : pct !== null && pct >= 100 ? 'var(--tv-ok)' : 'var(--tv-accent)';
+                const live = r.live ? ` · L${r.lines.map(escapeHtml).join(', L')}` : '';
+                return `<div class="tv-row tv-job">
+                    <div class="tv-job-name">${escapeHtml(r.job)}<small>${escapeHtml(r.model || '-')} · ${tvFmt(r.actual)} / ${r.plan ? tvFmt(r.plan) : '-'}${live}</small></div>
+                    <div class="tv-bar" style="--bar:${color}"><span style="width:${pct === null ? 0 : Math.min(pct, 100)}%"></span></div>
+                    <div class="tv-pct" style="color:${color}">${pct === null ? '-' : pct + '%'}</div>
+                </div>`;
+            }).join('') + (rows.length > TV_LIMITS.jobs ? `<div class="tv-more">+${rows.length - TV_LIMITS.jobs} Job</div>` : '');
+        }
+
+        function renderTvModels(okScans) {
+            const byModel = {};
+            okScans.forEach(s => { byModel[s.model] = (byModel[s.model] || 0) + (s.qty || 1); });
+            const list = Object.entries(byModel).sort((a, b) => b[1] - a[1]);
+            const el = tvEl('tv-models');
+            if (!list.length) { el.innerHTML = '<div class="tv-empty">ยังไม่มีการสแกนในกะนี้</div>'; return; }
+            const max = list[0][1];
+            const total = list.reduce((s, [, q]) => s + q, 0);
+            el.innerHTML = list.slice(0, TV_LIMITS.models).map(([model, qty], i) => `<div class="tv-row tv-model">
+                    <div class="tv-model-name" title="${escapeHtml(model)}">${escapeHtml(model)}</div>
+                    <div class="tv-bar" style="--bar:var(--tv-accent)"><span style="width:${(qty / max) * 100}%;opacity:${1 - i * 0.11}"></span></div>
+                    <div class="tv-pct">${tvFmt(qty)}</div>
+                </div>`).join('') + (list.length > TV_LIMITS.models
+                    ? `<div class="tv-more">+${list.length - TV_LIMITS.models} รุ่น · รวม ${tvFmt(total)} PCS</div>`
+                    : `<div class="tv-more">${list.length} รุ่น · รวม ${tvFmt(total)} PCS</div>`);
+        }
+
+        function renderTvIncidents(dt) {
+            const el = tvEl('tv-incidents');
+            const records = (dt ? dt.records : []).filter(r => r.lostMin >= 1).sort((a, b) => (b.startTs || 0) - (a.startTs || 0));
+            tvEl('tv-inc-sub').textContent = records.length ? `${records.length} ครั้ง` : '';
+            if (!records.length) { el.innerHTML = '<div class="tv-empty">✓ ไม่มีเหตุการณ์ที่ทำให้เสียเวลา</div>'; return; }
+            el.innerHTML = records.slice(0, TV_LIMITS.incidents).map(r => {
+                const inc = r.incident || {};
+                const line = r.line && r.line !== 'All' ? `L${escapeHtml(r.line)}` : 'ทุกไลน์';
+                const notes = inc.notes ? ` · ${escapeHtml(inc.notes)}` : '';
+                const open = r.endBy === 'open';
+                return `<div class="tv-row tv-inc">
+                    <div class="tv-inc-time">${r.startTs ? tvHM(r.startTs) : '--:--'}</div>
+                    <div class="tv-inc-line">${line}</div>
+                    <div class="tv-inc-cat">${escapeHtml(inc.categoryText || inc.category || '-')}${notes}</div>
+                    <span class="tv-pill${open ? ' is-open' : ''}">${tvFmt(r.lostMin)} นาที</span>
+                </div>`;
+            }).join('') + (records.length > TV_LIMITS.incidents ? `<div class="tv-more">+${records.length - TV_LIMITS.incidents} ครั้ง</div>` : '');
+        }
+
+        // เรียกท้าย applyFilters() ทุกรอบที่ข้อมูลถูกวาดใหม่ (โหมดทีวีเท่านั้น)
+        function renderTvWall() {
+            const date = els.filterStartDate.value;
+            const shift = els.filterShift.value;
+            const sum = lastHourlySummary;
+            const okScans = filteredScans.filter(s => String(s.status || '').toUpperCase() === 'OK');
+            const { total, speed, activeHours } = computeAverageSpeed(okScans);
+            tvLastDataMs = Date.now();
+
+            // ยอดผลิต: เทียบเป้าของชั่วโมงที่จบแล้ว (ชุดเดียวกับ Eff%)
+            const diff = sum ? sum.totalActualVal - sum.totalTargetVal : 0;
+            setTvKpi('tv-kpi-output', tvFmt(total),
+                sum && sum.totalTargetVal > 0
+                    ? `เทียบเป้า <b style="color:${diff >= 0 ? 'var(--tv-ok)' : 'var(--tv-bad)'}">${diff >= 0 ? '+' : '−'}${tvFmt(Math.abs(diff))}</b> PCS`
+                    : `${okScans.length ? new Set(okScans.map(s => s.model)).size : 0} รุ่น`);
+
+            const eff = sum ? sum.effPercent : null;
+            setTvKpi('tv-kpi-eff', eff === null || eff === undefined ? '-' : `${eff}%`,
+                sum && sum.totalTargetVal > 0 ? `<b>${tvFmt(sum.totalActualVal)}</b> / ${tvFmt(sum.totalTargetVal)} PCS` : 'ยังไม่มีชั่วโมงที่ครบ',
+                tvEffColor(eff));
+
+            setTvKpi('tv-kpi-speed', tvFmt(speed), `<b>${activeHours}</b> ชม. ที่มีการผลิต`);
+            if (sum) {
+                const lastActive = sum.actuals.reduce((last, v, i) => v > 0 ? i : last, -1);
+                renderTvSpark(sum.actuals.slice(0, lastActive + 1));
+            }
+
+            let dt = null;
+            try { dt = computeIncidentDowntime(date, date, 'All', shift); } catch (e) { console.warn('TV downtime', e); }
+            const lost = dt ? Math.round(dt.totalLostMin) : 0;
+            const top = dt && dt.byCategory[0];
+            setTvKpi('tv-kpi-downtime', tvFmt(lost),
+                dt && dt.records.length ? `<b>${dt.records.length}</b> ครั้ง · ${escapeHtml(top ? top.categoryText : '')}` : 'ไม่มีเหตุการณ์',
+                lost === 0 ? 'var(--tv-ok)' : lost < 30 ? 'var(--tv-warn)' : 'var(--tv-bad)');
+
+            // กำลังคน: ยอดเช็คเข้างานจากระบบ HR ถ้ามี ไม่งั้นใช้ยอดพนักงานประกอบที่กรอกไว้ต่อไลน์
+            const mp = computeManpowerRows(date, shift);
+            const assembler = mp.reduce((s, r) => s + (r.assembler || 0), 0);
+            const manHours = mp.reduce((s, r) => s + (r.manHours || 0), 0);
+            const mpQty = mp.reduce((s, r) => s + (r.qty || 0), 0);
+            const perHead = manHours > 0 ? (mpQty / manHours).toFixed(1) : null;
+            const checkedIn = attendanceSummary && Number(attendanceSummary.total) > 0 ? Number(attendanceSummary.total) : null;
+            setTvKpi('tv-kpi-people', checkedIn !== null ? tvFmt(checkedIn) : assembler ? tvFmt(assembler) : '-',
+                [checkedIn !== null ? 'เช็คเข้างาน' : assembler ? 'พนักงานประกอบ' : 'ยังไม่กรอกกำลังคน',
+                 checkedIn !== null && assembler ? `ประจำไลน์ <b>${assembler}</b>` : '',
+                 perHead ? `<b>${perHead}</b> PCS/คน/ชม.` : ''].filter(Boolean).join(' · '));
+
+            renderTvHourly();
+            renderTvLines(date, shift, sum);
+            renderTvJobs();
+            renderTvModels(okScans);
+            renderTvIncidents(dt);
+            tvTick();
+        }
+
+        function initTvMode() {
+            if (!TV_MODE) return;
+            document.body.classList.add('tv-mode');
+            tvEl('tv-wall').hidden = false;
+            applyTvTheme(tvInitialTheme());
+            fitTvStage();
+            window.addEventListener('resize', fitTvStage);
+            tvTick();
+            setInterval(tvTick, 1000);
+            tvRequestWakeLock();
+            document.addEventListener('visibilitychange', tvRequestWakeLock);
+            window.addEventListener('languagechange-app', () => { tvLastDateText = ''; tvTick(); if (tvChart) tvChart.update('none'); });
+            if (window.lucide) lucide.createIcons();
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTvMode);
+        else initTvMode();
     </script>
 </body>
 </html>
