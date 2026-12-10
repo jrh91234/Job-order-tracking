@@ -266,6 +266,18 @@
         #tv-wall[data-theme="dark"] #forecast-summary .text-rose-600 { color: var(--tv-bad); }
         #tv-wall[data-theme="dark"] #forecast-summary .text-amber-600,
         #tv-wall[data-theme="dark"] #forecast-summary .text-amber-500 { color: var(--tv-warn); }
+        .tv-filter-panel { position: absolute; top: 104px; left: 32px; right: 32px; z-index: 5; box-shadow: 0 20px 50px rgba(15,23,42,.25); }
+        .tv-filter-panel[hidden] { display: none; }
+        .tv-filter-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; letter-spacing: 0; text-transform: none; }
+        .tv-filter-live { padding: 8px 18px; border-radius: 999px; font-size: 17px; font-weight: 700; background: var(--tv-ok-soft); color: var(--tv-ok); cursor: pointer; }
+        #tv-filter-slot { margin-top: 16px; }
+        #tv-filter-slot label { font-size: 15px !important; color: var(--tv-muted) !important; }
+        #tv-filter-slot input, #tv-filter-slot select { font-size: 18px !important; padding: 10px 12px !important; background: var(--tv-bg) !important; color: var(--tv-text) !important; border-color: var(--tv-border) !important; color-scheme: light; }
+        #tv-wall[data-theme="dark"] #tv-filter-slot input, #tv-wall[data-theme="dark"] #tv-filter-slot select { color-scheme: dark; }
+        .tv-tool.is-active { opacity: 1; color: #fff; background: var(--tv-accent); border-color: var(--tv-accent); }
+        .tv-tools:has(.is-active) { opacity: 1; }
+        .tv-live.is-filtered { background: var(--tv-info-soft); color: var(--tv-info); }
+        .tv-live.is-filtered .tv-live-dot { animation: none; }
         @media (prefers-reduced-motion: reduce) { #tv-wall * { animation: none !important; transition: none !important; } }
     </style>
 </head>
@@ -898,6 +910,7 @@
                     <div class="tv-shift"><span id="tv-shift-name">-</span><small id="tv-date">-</small></div>
                     <div class="tv-clock" id="tv-clock">--:--</div>
                     <div class="tv-tools">
+                        <button type="button" class="tv-tool" id="tv-filter-btn" onclick="toggleTvFilterPanel()" title="ตัวกรอง"><i data-lucide="sliders-horizontal" class="w-5 h-5"></i></button>
                         <button type="button" class="tv-tool" onclick="toggleTvTheme()" title="สลับธีมสว่าง / มืด"><i data-lucide="sun-moon" class="w-5 h-5"></i></button>
                         <button type="button" class="tv-tool" onclick="toggleTvFullscreen()" title="เต็มจอ"><i data-lucide="maximize" class="w-5 h-5"></i></button>
                         <button type="button" class="tv-tool" onclick="exitTvMode()" title="ออกจากโหมดทีวี"><i data-lucide="x" class="w-5 h-5"></i></button>
@@ -961,6 +974,15 @@
                     <div class="tv-eyebrow">เหตุการณ์ที่ทำให้เสียเวลา<span class="tv-sub" id="tv-inc-sub"></span></div>
                     <div class="tv-list" id="tv-incidents" style="gap:0"></div>
                 </div>
+            </div>
+            <div class="tv-filter-panel tv-card" id="tv-filter-panel" hidden>
+                <div class="tv-eyebrow">ตัวกรอง
+                    <span class="tv-filter-actions">
+                        <button type="button" class="tv-filter-live" onclick="resetTvFilters()">● กลับไปดูกะปัจจุบัน (Live)</button>
+                        <button type="button" class="tv-tool" onclick="toggleTvFilterPanel(false)" title="ปิด"><i data-lucide="x" class="w-5 h-5"></i></button>
+                    </span>
+                </div>
+                <div id="tv-filter-slot"></div>
             </div>
             <div class="tv-stale-banner" id="tv-stale" hidden>ข้อมูลไม่อัปเดตเกิน 5 นาที กำลังลองเชื่อมต่อใหม่</div>
         </div>
@@ -12506,7 +12528,9 @@ function doPost(e) {
         }
 
         // ทีวีแสดงกะปัจจุบันเสมอ ตั้งตัวกรองใหม่ทุกรอบ เพื่อให้ข้ามกะ/ข้ามวันเองโดยไม่ต้องมีคนกด
+        let tvFilterManual = false; // ผู้ใช้เลือกตัวกรองเองในแผงตัวกรอง: หยุดตามกะปัจจุบันจนกว่าจะกด Live
         function tvSyncFilters() {
+            if (tvFilterManual) return;
             const cur = tvCurrentShift();
             els.filterStartDate.value = cur.date;
             els.filterEndDate.value = cur.date;
@@ -12561,6 +12585,31 @@ function doPost(e) {
             } catch (e) { /* ไม่รองรับหรือไม่อนุญาต */ }
         }
 
+        function toggleTvFilterPanel(open) {
+            const panel = tvEl('tv-filter-panel');
+            const show = typeof open === 'boolean' ? open : panel.hidden;
+            panel.hidden = !show;
+            tvEl('tv-filter-btn').classList.toggle('is-active', show || tvFilterManual);
+        }
+
+        function resetTvFilters() {
+            tvFilterManual = false;
+            tvLastDateText = '';
+            toggleTvFilterPanel(false);
+            applyFilters();
+        }
+
+        // ตัวกรองที่แสดงอยู่ (โหมด Live = กะปัจจุบัน)
+        function tvViewedShift() {
+            if (!tvFilterManual) return tvCurrentShift();
+            return { date: els.filterStartDate.value, endDate: els.filterEndDate.value, shift: els.filterShift.value };
+        }
+        function tvIsViewingNow() {
+            const cur = tvCurrentShift();
+            const v = tvViewedShift();
+            return !tvFilterManual || (v.date === cur.date && (v.endDate || v.date) === cur.date && (v.shift === cur.shift || v.shift === 'All'));
+        }
+
         function tvTick() {
             const now = new Date();
             const hh = String(now.getHours()).padStart(2, '0');
@@ -12568,18 +12617,21 @@ function doPost(e) {
             const ss = String(now.getSeconds()).padStart(2, '0');
             tvEl('tv-clock').innerHTML = `${hh}:${mm}<span class="tv-sec">${ss}</span>`;
 
-            const cur = tvCurrentShift();
-            const dateText = `${cur.shift}|${cur.date}|${tvLocale()}`;
+            const cur = tvViewedShift();
+            const line = els.filterLine ? els.filterLine.value : 'All';
+            const dateText = `${cur.shift}|${cur.date}|${cur.endDate || ''}|${line}|${tvLocale()}`;
             if (dateText !== tvLastDateText) {
                 tvLastDateText = dateText;
-                tvEl('tv-shift-name').textContent = cur.shift === 'Day' ? '☀️ กะเช้า (Day Shift)' : '🌙 กะดึก (Night Shift)';
-                const [y, m, d] = cur.date.split('-').map(Number);
-                tvEl('tv-date').textContent = new Date(y, m - 1, d).toLocaleDateString(tvLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+                const shiftName = cur.shift === 'Day' ? '☀️ กะเช้า (Day Shift)' : cur.shift === 'Night' ? '🌙 กะดึก (Night Shift)' : 'ทุกกะทำงาน (All)';
+                tvEl('tv-shift-name').textContent = shiftName + (line && line !== 'All' ? ` · L${line}` : '');
+                const fmt = iso => { const [y, m, d] = String(iso).split('-').map(Number); return y ? new Date(y, m - 1, d).toLocaleDateString(tvLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '-'; };
+                tvEl('tv-date').textContent = cur.endDate && cur.endDate !== cur.date ? `${fmt(cur.date)} – ${fmt(cur.endDate)}` : fmt(cur.date);
             }
 
             const stale = tvLastDataMs > 0 && Date.now() - tvLastDataMs > TV_STALE_MS;
             tvEl('tv-live').classList.toggle('is-stale', stale);
-            tvEl('tv-live-text').textContent = stale ? 'OFFLINE' : 'LIVE';
+            tvEl('tv-live').classList.toggle('is-filtered', tvFilterManual && !stale);
+            tvEl('tv-live-text').textContent = stale ? 'OFFLINE' : tvFilterManual ? 'FILTER' : 'LIVE';
             tvEl('tv-stale').hidden = !stale;
         }
 
@@ -12650,7 +12702,8 @@ function doPost(e) {
             stalled:  { cls: 'tv-st-stalled',  text: s => `หยุดนิ่ง ${s.idleMin} นาที`, alert: true },
             break:    { cls: 'tv-st-break',    text: () => 'พัก' },
             idle:     { cls: 'tv-st-idle',     text: () => 'ไม่มีการผลิต' },
-            changing: { cls: 'tv-st-changing', text: s => `เปลี่ยนรุ่น → ${escapeHtml(s.toModel || '')}`, alert: true }
+            changing: { cls: 'tv-st-changing', text: s => `เปลี่ยนรุ่น → ${escapeHtml(s.toModel || '')}`, alert: true },
+            ended:    { cls: 'tv-st-idle',     text: () => 'ข้อมูลย้อนหลัง' }
         };
 
         function renderTvLines(date, shift, sum) {
@@ -12658,12 +12711,14 @@ function doPost(e) {
             const shiftLines = new Set();
             processedScans.forEach(s => {
                 if (String(s.status || '').toUpperCase() !== 'OK' || !s.line || s.line === '-') return;
-                if (s.prodDate === date && s.shift === shift) shiftLines.add(s.line);
+                if (s.prodDate >= date && s.prodDate <= (els.filterEndDate.value || date) && (shift === 'All' || s.shift === shift)) shiftLines.add(s.line);
                 if (!lastByLine[s.line] || s.ts > lastByLine[s.line].ts) lastByLine[s.line] = s;
             });
-            const changing = getChangingByLine('All');
+            const activeLine = els.filterLine ? els.filterLine.value : 'All';
+            const viewingNow = tvIsViewingNow();
+            const changing = viewingNow ? getChangingByLine('All') : {};
             Object.keys(changing).forEach(l => shiftLines.add(l));
-            const lines = [...shiftLines].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
+            const lines = [...shiftLines].filter(l => activeLine === 'All' || String(l) === String(activeLine)).sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
             const byLine = {};
             ((sum && sum.byLine) || []).forEach(b => { byLine[b.line] = b; });
 
@@ -12671,7 +12726,8 @@ function doPost(e) {
             const items = lines.map(line => {
                 const last = lastByLine[line];
                 let st;
-                if (changing[line]) st = { state: 'changing', idleMin: 0, toModel: changing[line].toModel };
+                if (!viewingNow) st = { state: 'ended', idleMin: 0 };
+                else if (changing[line]) st = { state: 'changing', idleMin: 0, toModel: changing[line].toModel };
                 else st = getLineLiveStatus(last);
                 if (st.state === 'running') running++;
                 const def = TV_LINE_STATE[st.state] || TV_LINE_STATE.idle;
@@ -12787,7 +12843,7 @@ function doPost(e) {
             }
 
             let dt = null;
-            try { dt = computeIncidentDowntime(date, date, 'All', shift); } catch (e) { console.warn('TV downtime', e); }
+            try { dt = computeIncidentDowntime(date, els.filterEndDate.value || date, els.filterLine ? els.filterLine.value : 'All', shift); } catch (e) { console.warn('TV downtime', e); }
             const lost = dt ? Math.round(dt.totalLostMin) : 0;
             const top = dt && dt.byCategory[0];
             setTvKpi('tv-kpi-downtime', tvFmt(lost),
@@ -12822,6 +12878,13 @@ function doPost(e) {
             // ย้ายกราฟรายชั่วโมงและสรุป Forecast ตัวจริงมาไว้ในทีวี โค้ดเดิมหา element ด้วย id จึงวาด/อัปเดตต่อได้ตามปกติ
             const hourlyCanvas = document.getElementById('hourlyChart');
             if (hourlyCanvas) tvEl('tv-hourly-slot').appendChild(hourlyCanvas);
+            // ย้ายแถบตัวกรองเดิมมาไว้ในแผงตัวกรองของทีวี (ตัวควบคุมชุดเดิม ใช้ตัวรับเหตุการณ์เดิม)
+            const filterGrid = els.filterStartDate && els.filterStartDate.closest('.grid');
+            if (filterGrid) {
+                tvEl('tv-filter-slot').appendChild(filterGrid);
+                // capture: ตั้งเป็นโหมดเลือกเองก่อนที่ตัวรับเดิมจะเรียก applyFilters
+                filterGrid.addEventListener('change', () => { tvFilterManual = true; tvLastDateText = ''; tvEl('tv-filter-btn').classList.add('is-active'); }, true);
+            }
             const forecastSummary = document.getElementById('forecast-summary');
             if (forecastSummary) tvEl('tv-forecast-slot').appendChild(forecastSummary);
             applyTvTheme(tvInitialTheme());

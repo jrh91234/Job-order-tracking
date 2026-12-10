@@ -1264,4 +1264,6 @@ window.I18N_DICT = {
     "ยังไม่กรอกกำลังคน": ["Manpower not entered", "尚未填写人力"],
     "ประจำไลน์": ["On lines", "在线"],
     "ความคืบหน้า Job Order": ["Job order progress", "Job Order 进度"],
+    "กลับไปดูกะปัจจุบัน (Live)": ["Back to current shift (Live)", "返回当前班次 (Live)"],
+    "ข้อมูลย้อนหลัง": ["Past data", "历史数据"],
 };
