@@ -154,7 +154,7 @@
         #tv-wall[hidden] { display: none; }
         .tv-stage {
             position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center center;
-            display: grid; grid-template-rows: 76px 190px 1fr 300px; gap: 20px; padding: 24px 32px 28px;
+            display: grid; grid-template-rows: 76px 170px 1fr 240px; gap: 20px; padding: 24px 32px 28px;
         }
         .tv-card { background: var(--tv-card); border: 1px solid var(--tv-border); border-radius: 20px; box-shadow: var(--tv-shadow); padding: 22px 26px; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
         .tv-eyebrow { font-size: 17px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tv-muted); display: flex; align-items: center; gap: 10px; white-space: nowrap; }
@@ -179,27 +179,27 @@
         .tv-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; }
         .tv-kpi { position: relative; justify-content: space-between; }
         .tv-kpi::before { content: ''; position: absolute; left: 0; top: 22px; bottom: 22px; width: 5px; border-radius: 0 4px 4px 0; background: var(--kpi-color, var(--tv-accent)); }
-        .tv-kpi-value { font-size: 84px; font-weight: 700; line-height: 1; letter-spacing: -.02em; color: var(--kpi-color, var(--tv-text)); white-space: nowrap; }
+        .tv-kpi-value { font-size: 76px; font-weight: 700; line-height: 1; letter-spacing: -.02em; color: var(--kpi-color, var(--tv-text)); white-space: nowrap; }
         .tv-kpi-value .tv-unit { font-size: 28px; font-weight: 600; color: var(--tv-muted); margin-left: 8px; letter-spacing: 0; }
         .tv-kpi-foot { font-size: 18px; color: var(--tv-muted); display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .tv-kpi-foot b { color: var(--tv-text); font-weight: 600; }
         .tv-spark { height: 34px; width: 140px; margin-left: auto; flex-shrink: 0; }
-        .tv-middle { display: grid; grid-template-columns: 1.55fr 1fr; gap: 20px; min-height: 0; }
+        .tv-middle { display: grid; grid-template-columns: 1.5fr 1fr 0.78fr; gap: 20px; min-height: 0; }
         .tv-bottom { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 20px; min-height: 0; }
         .tv-chart-wrap { position: relative; flex: 1 1 auto; min-height: 0; margin-top: 14px; }
         .tv-legend { display: flex; gap: 22px; font-size: 16px; color: var(--tv-muted); font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: auto; }
         .tv-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 8px; vertical-align: -2px; }
         .tv-legend i.line { height: 4px; border-radius: 2px; vertical-align: 4px; width: 22px; }
         .tv-list { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-        .tv-line { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 18px; padding: 10px 18px; border-radius: 14px; background: var(--st-soft, var(--tv-idle-soft)); border-left: 6px solid var(--st, var(--tv-idle)); }
-        .tv-line-name { font-size: 30px; font-weight: 700; }
+        .tv-line { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 18px; padding: 10px 18px; border-radius: 14px; background: var(--st-soft, var(--tv-idle-soft)); border-left: 6px solid var(--st, var(--tv-idle)); }
+        .tv-line-name { font-size: 26px; font-weight: 700; }
         .tv-line-main { min-width: 0; }
         .tv-line-state { font-size: 21px; font-weight: 700; color: var(--st, var(--tv-idle)); display: flex; align-items: center; gap: 10px; }
         .tv-line-state .tv-dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
         .tv-line.is-alert .tv-dot { animation: pulse-green 1.2s infinite; }
         .tv-line-meta { font-size: 17px; color: var(--tv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
         .tv-line-nums { text-align: right; white-space: nowrap; }
-        .tv-line-qty { font-size: 32px; font-weight: 700; line-height: 1.05; }
+        .tv-line-qty { font-size: 28px; font-weight: 700; line-height: 1.05; }
         .tv-line-eff { font-size: 17px; font-weight: 600; color: var(--tv-muted); }
         #tv-lines { display: grid; grid-auto-rows: minmax(0, 1fr); gap: 10px; }
         #tv-lines .tv-line { min-height: 0; padding-top: 6px; padding-bottom: 6px; }
@@ -230,14 +230,42 @@
         .tv-st-break    { --st: var(--tv-info);   --st-soft: var(--tv-info-soft); }
         .tv-st-changing { --st: var(--tv-change); --st-soft: var(--tv-change-soft); }
         .tv-st-idle     { --st: var(--tv-idle);   --st-soft: var(--tv-idle-soft); }
-        #tv-lines.is-compact { grid-template-columns: 1fr 1fr; gap: 8px; }
-        .tv-list.is-compact .tv-line { grid-template-columns: 62px 1fr auto; padding: 6px 12px; gap: 10px; }
+        #tv-lines.is-compact { gap: 6px; }
+        .tv-list.is-compact .tv-line { grid-template-columns: 52px 1fr auto; padding: 2px 12px; gap: 10px; }
         .tv-list.is-compact .tv-line-name { font-size: 22px; }
         .tv-list.is-compact .tv-line-state { font-size: 17px; }
         .tv-list.is-compact .tv-line-meta { font-size: 14px; }
         .tv-list.is-compact .tv-line-qty { font-size: 22px; }
         .tv-list.is-compact .tv-line-eff { font-size: 14px; }
         #tv-lines .tv-more { grid-column: 1 / -1; padding-top: 0; }
+        @keyframes tv-scroll { 0%, 12% { transform: translateY(0); } 88%, 100% { transform: translateY(var(--tv-scroll, 0)); } }
+        .tv-forecast { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; margin-top: 12px; }
+        #tv-wall #forecast-summary { font-size: 17px; line-height: 1.45; color: var(--tv-muted); }
+        #tv-wall #forecast-summary > * + * { margin-top: 10px; }
+        #tv-wall #forecast-summary .text-\[11px\] { font-size: 16px; }
+        #tv-wall #forecast-summary .text-\[10px\] { font-size: 14px; }
+        #tv-wall #forecast-summary .w-4 { width: 22px; }
+        #tv-wall #forecast-summary .rounded-xl { border-radius: 14px; padding: 12px 16px; }
+        #tv-wall #forecast-summary details[data-forecast-calculation],
+        #tv-wall #forecast-summary button[onclick^="openForecastModal"],
+        #tv-wall #forecast-summary div.text-\[10px\] { display: none !important; }
+        #tv-wall[data-theme="dark"] #forecast-summary .bg-emerald-50\/40,
+        #tv-wall[data-theme="dark"] #forecast-summary .bg-indigo-50\/60 { background: rgba(255,255,255,.04); }
+        #tv-wall[data-theme="dark"] #forecast-summary .bg-white\/60 { background: rgba(255,255,255,.03); }
+        #tv-wall[data-theme="dark"] #forecast-summary .border-emerald-100,
+        #tv-wall[data-theme="dark"] #forecast-summary .border-indigo-200 { border-color: var(--tv-border); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-slate-700,
+        #tv-wall[data-theme="dark"] #forecast-summary .text-slate-800 { color: var(--tv-text); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-slate-500,
+        #tv-wall[data-theme="dark"] #forecast-summary .text-slate-400 { color: var(--tv-muted); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-indigo-700,
+        #tv-wall[data-theme="dark"] #forecast-summary .text-indigo-600,
+        #tv-wall[data-theme="dark"] #forecast-summary .text-indigo-500 { color: var(--tv-accent); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-blue-700 { color: #60a5fa; }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-emerald-600 { color: var(--tv-ok); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-rose-600 { color: var(--tv-bad); }
+        #tv-wall[data-theme="dark"] #forecast-summary .text-amber-600,
+        #tv-wall[data-theme="dark"] #forecast-summary .text-amber-500 { color: var(--tv-warn); }
         @media (prefers-reduced-motion: reduce) { #tv-wall * { animation: none !important; transition: none !important; } }
     </style>
 </head>
@@ -907,15 +935,12 @@
 
             <div class="tv-middle">
                 <div class="tv-card">
-                    <div class="tv-eyebrow">ยอดผลิตรายชั่วโมงเทียบเป้า
-                        <span class="tv-legend">
-                            <span><i style="background:var(--tv-ok)"></i>ถึงเป้า</span>
-                            <span><i style="background:var(--tv-warn)"></i>ต่ำกว่าเป้า</span>
-                            <span><i style="background:var(--tv-accent);opacity:.45"></i>ชั่วโมงปัจจุบัน</span>
-                            <span><i class="line" style="background:var(--tv-text)"></i>เป้าหมาย</span>
-                        </span>
-                    </div>
-                    <div class="tv-chart-wrap"><canvas id="tv-hourly-chart"></canvas></div>
+                    <div class="tv-eyebrow">ยอดผลิตรายชั่วโมงเทียบเป้า / Forecast</div>
+                    <div class="tv-chart-wrap" id="tv-hourly-slot"></div>
+                </div>
+                <div class="tv-card">
+                    <div class="tv-eyebrow">คาดการณ์ตามแผน (Forecast)</div>
+                    <div class="tv-forecast" id="tv-forecast-slot"></div>
                 </div>
                 <div class="tv-card">
                     <div class="tv-eyebrow">สถานะไลน์<span class="tv-sub" id="tv-lines-sub"></span></div>
@@ -3018,8 +3043,10 @@ function doPost(e) {
                 afterDatasetsDraw(chart, args, options) {
                     if (!options.enabled) return;
                     const { ctx, data } = chart;
+                    // โหมดทีวีขยายตัวเลขให้อ่านจากไกลได้ (ค่าเริ่มต้น 10px เท่าเดิม)
+                    const fontPx = options.fontSize || 10;
                     ctx.save();
-                    ctx.font = 'bold 10px Prompt';
+                    ctx.font = `bold ${fontPx}px Prompt`;
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
                     
@@ -3053,7 +3080,7 @@ function doPost(e) {
                         const segments = barPositions[idx];
                         if (segments && segments.length > 1) {
                             segments.forEach(seg => {
-                                if (seg.height > 14) {
+                                if (seg.height > fontPx + 4) {
                                     ctx.fillStyle = '#ffffff'; // White text inside colored bars
                                     const centerY = (seg.y + seg.base) / 2;
                                     ctx.fillText(seg.value.toLocaleString(), seg.x, centerY);
@@ -3065,14 +3092,14 @@ function doPost(e) {
                     // Draw stack totals on top of the bars
                     totals.forEach((total, index) => {
                         if (total > 0) {
-                            ctx.fillStyle = '#475569'; // Slate-600 color
-                            ctx.font = 'bold 10px Prompt';
+                            ctx.fillStyle = options.totalColor || '#475569'; // Slate-600 color
+                            ctx.font = `bold ${fontPx}px Prompt`;
                             
                             const segments = barPositions[index];
                             if (segments && segments.length > 0) {
                                 const topY = Math.min(...segments.map(s => s.y));
                                 const x = segments[0].x;
-                                ctx.fillText(total.toLocaleString(), x, topY - 8);
+                                ctx.fillText(total.toLocaleString(), x, topY - fontPx * 0.8);
                             }
                         }
                     });
@@ -3721,7 +3748,7 @@ function doPost(e) {
                         const { ctx } = chart;
                         const iconAt = idx => {
                             const pt = meta.data[idx];
-                            return pt && !pt.skip ? { x: pt.x, y: pt.y - 14 } : null;
+                            return pt && !pt.skip ? { x: pt.x, y: pt.y - (TV_MODE ? 24 : 14) } : null;
                         };
                         ctx.save();
                         // การเปลี่ยนรุ่นครั้งเดียวที่คร่อมหลายชั่วโมง: โยงเส้นจาง ๆ ระหว่างไอคอนของครั้งนั้น
@@ -3743,7 +3770,7 @@ function doPost(e) {
                             ctx.stroke();
                         });
                         ctx.setLineDash([]);
-                        ctx.font = '13px sans-serif';
+                        ctx.font = TV_MODE ? '24px sans-serif' : '13px sans-serif';
                         ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
                         notes.forEach((list, idx) => {
@@ -12450,8 +12477,7 @@ function doPost(e) {
         // ==========================================
         const TV_THEME_KEY = 'tv_theme';
         const TV_STALE_MS = 5 * 60000;
-        const TV_LIMITS = { lines: 4, linesCompact: 8, jobs: 4, models: 6, incidents: 5 };
-        let tvChart = null;
+        const TV_LIMITS = { lines: 5, linesCompact: 8, jobs: 3, models: 5, incidents: 4 };
         let tvLastDataMs = 0;
         let tvWakeLock = null;
         let tvLastDateText = '';
@@ -12499,9 +12525,8 @@ function doPost(e) {
         function applyTvTheme(theme) {
             tvEl('tv-wall').dataset.theme = theme === 'dark' ? 'dark' : 'light';
             try { localStorage.setItem(TV_THEME_KEY, tvEl('tv-wall').dataset.theme); } catch (e) { /* ไม่จำก็ได้ */ }
-            // สีกราฟอ่านจากตัวแปร CSS ของธีม จึงต้องสร้างกราฟใหม่
-            if (tvChart) { tvChart.destroy(); tvChart = null; }
-            renderTvHourly();
+            // สีกราฟอ่านจากตัวแปร CSS ของธีม
+            tvStyleHourlyChart();
         }
         function toggleTvTheme() { applyTvTheme(tvEl('tv-wall').dataset.theme === 'dark' ? 'light' : 'dark'); }
 
@@ -12577,62 +12602,47 @@ function doPost(e) {
                 <polyline points="${coords.join(' ')}" fill="none" stroke="var(--tv-accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>`;
         }
 
-        // วาดตัวเลขเหนือแท่งกราฟ (อ่านจากไกลได้โดยไม่ต้องดูแกน)
-        const tvBarValuePlugin = {
-            id: 'tvBarValues',
-            afterDatasetsDraw(chart) {
-                const meta = chart.getDatasetMeta(0);
-                const data = chart.data.datasets[0].data;
-                const ctx = chart.ctx;
-                ctx.save();
-                ctx.font = '600 15px Prompt, sans-serif';
-                ctx.fillStyle = tvVar('--tv-text');
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'bottom';
-                meta.data.forEach((bar, i) => {
-                    if (!data[i]) return;
-                    ctx.fillText(tvFmt(data[i]), bar.x, bar.y - 6);
-                });
-                ctx.restore();
-            }
-        };
+        // กราฟรายชั่วโมงในทีวีคือกราฟตัวเดียวกับหน้าปกติ (ย้าย canvas มาไว้ที่นี่ตอนเปิดโหมดทีวี)
+        // จึงได้ยอดแยกรุ่น เส้นเป้า เส้น Forecast และไอคอนเปลี่ยนรุ่นครบ ที่นี่แค่ปรับขนาดตัวอักษร/สีให้เข้าธีมทีวี
+        function tvStyleHourlyChart() {
+            const chart = hourlyChartObj;
+            if (!chart) return;
+            const muted = tvVar('--tv-muted'), grid = tvVar('--tv-grid'), text = tvVar('--tv-text');
+            const o = chart.options;
+            o.animation = false;
+            o.plugins.legend.labels.font = { family: 'Prompt', size: 16 };
+            o.plugins.legend.labels.color = muted;
+            o.plugins.legend.labels.boxWidth = 12;
+            o.plugins.legend.labels.padding = 18;
+            o.plugins.hourlyChartValuePlugin.enabled = true;
+            o.plugins.hourlyChartValuePlugin.fontSize = 15;
+            o.plugins.hourlyChartValuePlugin.totalColor = text;
+            o.layout = { padding: { top: 8 } };
+            ['x', 'y'].forEach(k => {
+                const sc = o.scales[k];
+                sc.ticks.font = { family: 'Prompt', size: 15 };
+                sc.ticks.color = muted;
+                if (k === 'x') { sc.ticks.maxRotation = 0; sc.ticks.autoSkip = false; }
+                else sc.grid.color = grid;
+            });
+            chart.update('none');
+        }
 
-        function renderTvHourly() {
-            const sum = lastHourlySummary;
-            const canvas = tvEl('tv-hourly-chart');
-            if (!sum || !canvas || !window.Chart) return;
-            const ok = tvVar('--tv-ok'), warn = tvVar('--tv-warn'), accent = tvVar('--tv-accent');
-            const lastActive = sum.actuals.reduce((last, v, i) => v > 0 ? i : last, -1);
-            const colors = sum.actuals.map((v, i) => {
-                if (!sum.completed[i]) return accent + '99';
-                return v >= (sum.targets[i] || 0) ? ok : warn;
-            });
-            const data = {
-                labels: sum.hourLabels,
-                datasets: [
-                    { type: 'bar', label: 'ยอดจริง', data: sum.actuals.map((v, i) => i <= lastActive ? v : null), backgroundColor: colors, borderRadius: 8, maxBarThickness: 64, order: 2 },
-                    { type: 'line', label: 'เป้าหมาย', data: sum.targets.map(v => v || null), borderColor: tvVar('--tv-text'), borderWidth: 3, pointRadius: 0, stepped: 'middle', spanGaps: false, order: 1 }
-                ]
-            };
-            if (tvChart) {
-                tvChart.data = data;
-                tvChart.update('none');
-                return;
+        // เนื้อหา Forecast ยาวกว่าการ์ดได้ (หลายไลน์/หลาย Job) ทีวีเลื่อนเองไม่ได้ จึงค่อย ๆ เลื่อนขึ้นลงอัตโนมัติ
+        function tvAutoScrollForecast() {
+            const slot = tvEl('tv-forecast-slot');
+            const inner = document.getElementById('forecast-summary');
+            if (!slot || !inner) return;
+            const dist = Math.max(0, inner.scrollHeight - slot.clientHeight);
+            const prev = Number(inner.dataset.tvScroll || 0);
+            if (Math.abs(dist - prev) < 8) return;
+            inner.dataset.tvScroll = String(dist);
+            inner.style.setProperty('--tv-scroll', `-${dist}px`);
+            inner.style.animation = 'none';
+            if (dist > 0) {
+                void inner.offsetHeight; // เริ่มแอนิเมชันใหม่
+                inner.style.animation = `tv-scroll ${Math.max(12, dist / 20)}s ease-in-out infinite alternate`;
             }
-            const muted = tvVar('--tv-muted'), grid = tvVar('--tv-grid');
-            tvChart = new Chart(canvas.getContext('2d'), {
-                data,
-                plugins: [tvBarValuePlugin],
-                options: {
-                    responsive: true, maintainAspectRatio: false, animation: false,
-                    layout: { padding: { top: 26 } },
-                    plugins: { legend: { display: false }, tooltip: { enabled: false } },
-                    scales: {
-                        x: { grid: { display: false }, border: { color: grid }, ticks: { color: muted, font: { size: 15, family: 'Prompt' }, maxRotation: 0, autoSkip: false } },
-                        y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: muted, font: { size: 15, family: 'Prompt' }, maxTicksLimit: 6 } }
-                    }
-                }
-            });
         }
 
         const TV_LINE_STATE = {
@@ -12668,7 +12678,7 @@ function doPost(e) {
                 const stat = byLine[line] || { qty: 0, eff: null };
                 const eff = stat.eff === null || stat.eff === undefined ? null : Math.round(stat.eff);
                 const meta = last
-                    ? [escapeHtml(last.model || '-'), last.jobOrder && last.jobOrder !== 'MANUAL_MODE' ? escapeHtml(last.jobOrder) : '', `สแกนล่าสุด ${tvHM(last.ts)}`].filter(Boolean).join(' · ')
+                    ? `${escapeHtml(last.model || '-')} · ${tvHM(last.ts)}`
                     : '-';
                 return `<div class="tv-line ${def.cls}${def.alert ? ' is-alert' : ''}">
                     <div class="tv-line-name">L${escapeHtml(line)}</div>
@@ -12687,7 +12697,7 @@ function doPost(e) {
             const compact = items.length > TV_LIMITS.lines;
             const limit = compact ? TV_LIMITS.linesCompact : TV_LIMITS.lines;
             list.classList.toggle('is-compact', compact);
-            list.style.gridTemplateRows = `repeat(${compact ? TV_LIMITS.linesCompact / 2 : TV_LIMITS.lines}, minmax(0, 1fr))${items.length > limit ? ' auto' : ''}`;
+            list.style.gridTemplateRows = `repeat(${limit}, minmax(0, 1fr))${items.length > limit ? ' auto' : ''}`;
             list.innerHTML = items.length
                 ? items.slice(0, limit).join('') + (items.length > limit ? `<div class="tv-more">+${items.length - limit} ไลน์</div>` : '')
                 : '<div class="tv-empty">ยังไม่มีการสแกนในกะนี้</div>';
@@ -12796,7 +12806,8 @@ function doPost(e) {
                  checkedIn !== null && assembler ? `ประจำไลน์ <b>${assembler}</b>` : '',
                  perHead ? `<b>${perHead}</b> PCS/คน/ชม.` : ''].filter(Boolean).join(' · '));
 
-            renderTvHourly();
+            tvStyleHourlyChart();
+            tvAutoScrollForecast();
             renderTvLines(date, shift, sum);
             renderTvJobs();
             renderTvModels(okScans);
@@ -12808,6 +12819,11 @@ function doPost(e) {
             if (!TV_MODE) return;
             document.body.classList.add('tv-mode');
             tvEl('tv-wall').hidden = false;
+            // ย้ายกราฟรายชั่วโมงและสรุป Forecast ตัวจริงมาไว้ในทีวี โค้ดเดิมหา element ด้วย id จึงวาด/อัปเดตต่อได้ตามปกติ
+            const hourlyCanvas = document.getElementById('hourlyChart');
+            if (hourlyCanvas) tvEl('tv-hourly-slot').appendChild(hourlyCanvas);
+            const forecastSummary = document.getElementById('forecast-summary');
+            if (forecastSummary) tvEl('tv-forecast-slot').appendChild(forecastSummary);
             applyTvTheme(tvInitialTheme());
             fitTvStage();
             window.addEventListener('resize', fitTvStage);
@@ -12815,7 +12831,7 @@ function doPost(e) {
             setInterval(tvTick, 1000);
             tvRequestWakeLock();
             document.addEventListener('visibilitychange', tvRequestWakeLock);
-            window.addEventListener('languagechange-app', () => { tvLastDateText = ''; tvTick(); if (tvChart) tvChart.update('none'); });
+            window.addEventListener('languagechange-app', () => { tvLastDateText = ''; tvTick(); if (hourlyChartObj) hourlyChartObj.update('none'); });
             if (window.lucide) lucide.createIcons();
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTvMode);
