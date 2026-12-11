@@ -10890,6 +10890,13 @@ function doPost(e) {
 
         function buildReportIncidentsContent(scope) {
             const incidents = getIncidentsInRange(scope.startDate, scope.endDate, scope.lineValue, scope.shiftValue);
+            // เรียงตามวันผลิต → เวลา → ไลน์ → รุ่น เหมือนตารางบนหน้าจอ (เดิมเรียงตามลำดับที่โหลดมาจากชีต)
+            const minuteOf = inc => { const t = normalizeIncidentTime(inc.time, inc.hour); const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : (Number(inc.hour) || 0) * 60; };
+            incidents.sort((a, b) =>
+                String(a.date).localeCompare(String(b.date)) ||
+                minuteOf(a) - minuteOf(b) ||
+                String(a.line).localeCompare(String(b.line), 'en', { numeric: true }) ||
+                String(a.model).localeCompare(String(b.model)));
             const heading = pdfHeading('บันทึกเหตุการณ์และปัญหาผลิต (Incident Log)');
             const downtime = computeIncidentDowntime(scope.startDate, scope.endDate, scope.lineValue, scope.shiftValue);
 
@@ -10947,6 +10954,7 @@ function doPost(e) {
                 ...heading,
                 ...buildReportIncidentDowntimeSummary(scope, downtime),
                 {
+                    excelRole: 'incident-log',
                     table: { headerRows: 1, widths: [43, 36, 30, 48, 60, 56, 35, 40, '*'], body: body },
                     layout: PDF_TABLE_LAYOUT
                 },
@@ -11225,6 +11233,8 @@ function doPost(e) {
             return [
                 { text: pdfText('สรุป Downtime ตามสาเหตุที่แจ้ง'), fontSize: 9, bold: true, color: PDF_COLOR.heading, margin: [0, 0, 0, 4] },
                 {
+                    // excelRole: ชีต Excel หยิบเฉพาะตารางนี้ไปวางเป็นสรุปตามสาเหตุด้านบน (pdfmake ไม่สนใจคีย์นี้)
+                    excelRole: 'incident-summary',
                     table: { headerRows: 1, dontBreakRows: true, widths: ['*', 40, 60, 43, 44, 58, 70], body: body },
                     layout: PDF_TABLE_LAYOUT
                 },
@@ -11945,6 +11955,72 @@ function doPost(e) {
             return rows;
         }
 
+        // ชีตบันทึกเหตุการณ์: จัดเป็นตารางอ่านง่ายแทนการไล่ข้อความทุกส่วนของ PDF (กราฟแนวโน้ม/หมายเหตุยาว ๆ ทำให้ชีตเละ)
+        // แถว 1-7 ข้อมูลรายงาน (คอลัมน์ A-B) · ข้าง ๆ เป็นสรุป Downtime ตามสาเหตุ (เริ่มคอลัมน์ D)
+        // ต่อด้วยตารางบันทึกเหตุการณ์พร้อมปุ่มกรองที่หัวคอลัมน์
+        function incidentSectionToSheet(XLSX, nodes, title, scope) {
+            const findTable = role => {
+                let found = null;
+                const walk = n => {
+                    if (!n || found) return;
+                    if (Array.isArray(n)) { n.forEach(walk); return; }
+                    if (n.excelRole === role && n.table) { found = n; return; }
+                    if (n.stack) n.stack.forEach(walk);
+                    if (n.columns) n.columns.forEach(walk);
+                };
+                walk(nodes);
+                return found;
+            };
+            const tableRows = node => node ? node.table.body.map((r, ri) => r.map(cell => {
+                const text = pdfNodeText(cell).replace(/\s*\n\s*/g, ' ').trim();
+                return ri < (node.table.headerRows || 0) ? text : toExcelValue(text);
+            })) : [];
+            const summary = tableRows(findTable('incident-summary'));
+            // วันผลิต, ช่วงเวลา, ไลน์, รุ่น, Job, ประเภทปัญหา, รายละเอียด, Downtime, แยกตามไลน์
+            const log = tableRows(findTable('incident-log')).map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[8], r[6], r[7]]);
+
+            const meta = excelMetaRows(title, scope.startDate, scope.endDate).filter(r => r.length);
+            const summaryCol = 3;
+            const grid = [];
+            const put = (r, c, v) => { (grid[r] || (grid[r] = []))[c] = v; };
+            meta.forEach((row, r) => row.forEach((v, c) => put(r, c, v)));
+            if (summary.length) {
+                put(0, summaryCol, reportLang === 'en' ? 'Downtime by reported cause' : 'สรุป Downtime ตามสาเหตุที่แจ้ง');
+                summary.forEach((row, r) => row.forEach((v, c) => put(r + 1, summaryCol + c, v)));
+            }
+            const logStart = Math.max(meta.length, summary.length ? summary.length + 1 : 0) + 1;
+            if (log.length > 1) {
+                log.forEach((row, r) => row.forEach((v, c) => put(logStart + r, c, v)));
+            } else {
+                put(logStart, 0, reportLang === 'en' ? 'No incidents were reported for the selected dates, line and shift.' : 'ไม่มีการรายงานปัญหาขัดข้องในช่วงวันที่ ไลน์ และกะที่เลือก');
+            }
+
+            // grid เป็น array ที่มีช่องว่าง (แถวว่างคั่นตาราง) ใช้ Array.from ให้ช่องว่างกลายเป็น undefined ไม่ใช่ถูกข้ามไป
+            const width = Math.max(1, ...Array.from(grid, r => (r ? r.length : 0)));
+            const aoa = Array.from({ length: grid.length }, (_, r) => Array.from({ length: width }, (_, c) => {
+                const v = grid[r] ? grid[r][c] : undefined;
+                return v && typeof v === 'object' ? v.v : (v === undefined ? null : v);
+            }));
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            grid.forEach((row, r) => (row || []).forEach((v, c) => {
+                if (v && typeof v === 'object' && v.z) {
+                    const cell = ws[XLSX.utils.encode_cell({ r, c })];
+                    if (cell) cell.z = v.z;
+                }
+            }));
+            if (log.length > 1) {
+                ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: logStart, c: 0 }, e: { r: logStart + log.length - 1, c: log[0].length - 1 } }) };
+            }
+            // ความกว้างคอลัมน์ตามข้อความยาวสุด ไม่นับชื่อรายงานแถวแรก รายละเอียดบันทึกจำกัดไม่เกิน 60 ตัว
+            const textLen = v => String(v && typeof v === 'object' ? v.v : (v ?? '')).length;
+            ws['!cols'] = Array.from({ length: width }, (_, c) => {
+                let w = 8;
+                grid.forEach((row, r) => { if (r > 0 && row && row[c] !== undefined) w = Math.max(w, textLen(row[c]) + 2); });
+                return { wch: Math.min(c === 6 ? 60 : 40, w) };
+            });
+            return ws;
+        }
+
         // ส่งออกรายงานเป็น Excel: หัวข้อตามที่ติ๊กเลือกในหน้าต่างส่งออก หัวข้อละ 1 ชีต เนื้อหาเดียวกับ PDF
         async function generateExcelReport() {
             if (filteredScans.length === 0) {
@@ -12012,6 +12088,10 @@ function doPost(e) {
                         });
                     } else {
                         rows = pdfSectionToRows(section.nodes);
+                    }
+                    if (section.id === 'export-opt-incidents') {
+                        XLSX.utils.book_append_sheet(wb, incidentSectionToSheet(XLSX, section.nodes, pdfText(title), scope), sheetNameFor(title));
+                        return;
                     }
                     if (rows.length === 0) return;
                     XLSX.utils.book_append_sheet(wb, rowsToSheet(XLSX, rows, [[pdfText(title)], []]), sheetNameFor(title));
