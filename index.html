@@ -216,6 +216,9 @@
                     <i data-lucide="scan-barcode" class="w-4.5 h-4.5"></i>
                     <span>บาร์โค้ด Real-time</span>
                 </a>
+                <button type="button" onclick="openShare()" aria-label="แชร์หน้าเว็บและ QR code" class="p-1.5 bg-indigo-500 rounded-lg hover:bg-indigo-400 transition-colors flex items-center gap-1.5 text-xs font-semibold">
+                    <i data-lucide="share-2" class="w-5 h-5"></i><span class="hidden sm:inline">แชร์ / QR</span>
+                </button>
                 <button id="settings-btn" onclick="toggleSettings()" class="p-1.5 bg-indigo-500 rounded-lg hover:bg-indigo-400 transition-colors">
                     <i data-lucide="settings" class="w-5 h-5"></i>
                 </button>
@@ -233,6 +236,24 @@
             <i data-lucide="search" class="absolute left-3 top-3.5 text-slate-400 w-5 h-5"></i>
         </div>
     </header>
+
+    <div id="share-modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="share-title" onclick="if (event.target === this) closeShare()">
+        <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm text-slate-800">
+            <div class="flex items-center justify-between mb-4">
+                <h2 id="share-title" class="text-lg font-bold">แชร์หน้าเว็บ</h2>
+                <button type="button" onclick="closeShare()" aria-label="ปิด" class="text-slate-500 hover:text-slate-700"><i data-lucide="x" class="w-6 h-6"></i></button>
+            </div>
+            <div id="share-qr" class="flex justify-center mb-4" aria-label="QR code สำหรับเปิดหน้าเว็บ"></div>
+            <p id="share-error" class="hidden text-sm text-red-600 mb-3" role="alert"></p>
+            <label for="share-url" class="text-sm font-medium">ลิงก์หน้าเว็บ</label>
+            <input id="share-url" readonly class="w-full mt-1 mb-3 p-2 border border-slate-300 rounded-lg text-sm text-slate-700" />
+            <div class="flex gap-2">
+                <button type="button" onclick="copyShareUrl()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2 text-sm font-semibold">คัดลอกลิงก์</button>
+                <button id="download-qr" type="button" onclick="downloadShareQr()" class="flex-1 border border-indigo-600 text-indigo-700 rounded-lg py-2 text-sm font-semibold">ดาวน์โหลด QR</button>
+            </div>
+            <p id="share-status" class="text-sm text-slate-600 mt-2" role="status"></p>
+        </div>
+    </div>
 
     <!-- Demo Mode Warning -->
     <div id="demo-banner" class="hidden bg-yellow-50 border-b border-yellow-200 px-4 py-2 flex items-center justify-between sticky top-[130px] z-20">
@@ -2184,6 +2205,58 @@
         }
 
         init();
+    </script>
+    <script src="vendor/qrcode.min.js"></script>
+    <script>
+        let sharePreviousFocus;
+        function openShare() {
+            const modal = document.getElementById('share-modal');
+            const qr = document.getElementById('share-qr');
+            const error = document.getElementById('share-error');
+            const download = document.getElementById('download-qr');
+            sharePreviousFocus = document.activeElement;
+            document.getElementById('share-url').value = window.location.href;
+            document.getElementById('share-status').textContent = '';
+            qr.replaceChildren();
+            error.classList.add('hidden');
+            download.disabled = false;
+            try {
+                new QRCode(qr, { text: window.location.href, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+            } catch (e) {
+                error.textContent = 'ไม่สามารถสร้าง QR code ได้ แต่ยังคัดลอกลิงก์ได้';
+                error.classList.remove('hidden');
+                download.disabled = true;
+            }
+            modal.classList.remove('hidden');
+            modal.querySelector('button').focus();
+        }
+        function closeShare() {
+            document.getElementById('share-modal').classList.add('hidden');
+            if (sharePreviousFocus) sharePreviousFocus.focus();
+        }
+        async function copyShareUrl() {
+            const input = document.getElementById('share-url');
+            const status = document.getElementById('share-status');
+            try {
+                await navigator.clipboard.writeText(input.value);
+                status.textContent = 'คัดลอกลิงก์แล้ว';
+            } catch (e) {
+                input.focus();
+                input.select();
+                status.textContent = 'เลือกลิงก์แล้ว กรุณาคัดลอกด้วยตนเอง';
+            }
+        }
+        function downloadShareQr() {
+            const canvas = document.querySelector('#share-qr canvas');
+            if (!canvas) return;
+            const link = document.createElement('a');
+            link.download = 'job-monitor-qr.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !document.getElementById('share-modal').classList.contains('hidden')) closeShare();
+        });
     </script>
 </body>
 </html>
