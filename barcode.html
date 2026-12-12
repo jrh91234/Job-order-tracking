@@ -11726,6 +11726,16 @@ function doPost(e) {
             return String(xml).replace(/<c r="[A-Z]+\d+"[^>]*>\s*<v>\s*<\/v>\s*<\/c>/g, '');
         }
 
+        // The theme pptxgenjs writes has no Thai font: its complex-script font is empty and Thai falls
+        // back to "Angsana New", which Windows 10/11 often lacks, so PowerPoint showed Thai as garbled
+        // Latin letters. Point both at Leelawadee UI, the Thai font that ships with Windows.
+        const POWERPOINT_THAI_FONT = 'Leelawadee UI';
+        function setPowerPointThaiFont(xml) {
+            return String(xml)
+                .replace(/<a:cs typeface="[^"]*"\s*\/>/g, `<a:cs typeface="${POWERPOINT_THAI_FONT}"/>`)
+                .replace(/<a:font script="Thai" typeface="[^"]*"\s*\/>/g, `<a:font script="Thai" typeface="${POWERPOINT_THAI_FONT}"/>`);
+        }
+
         // Writes the deck, cleans its charts, and returns a Blob ready to download.
         async function buildCleanPowerPointBlob(ppt) {
             const Zip = window.JSZip;
@@ -11736,6 +11746,9 @@ function doPost(e) {
             const names = Object.keys(zip.files);
             for (const name of names.filter(n => /^ppt\/charts\/chart\d+\.xml$/.test(n))) {
                 zip.file(name, stripEmptyPowerPointChartPoints(await zip.file(name).async('string')));
+            }
+            for (const name of names.filter(n => /^ppt\/theme\/theme\d+\.xml$/.test(n))) {
+                zip.file(name, setPowerPointThaiFont(await zip.file(name).async('string')));
             }
             for (const name of names.filter(n => /^ppt\/embeddings\/.+\.xlsx$/.test(n))) {
                 const book = await Zip.loadAsync(await zip.file(name).async('arraybuffer'));
