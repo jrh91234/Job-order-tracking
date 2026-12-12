@@ -1,0 +1,63 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const html = fs.readFileSync('barcode.html', 'utf8');
+const start = html.indexOf('        function buildPowerPointInsights(');
+const end = html.indexOf('        function powerPointChartImage(', start);
+assert.ok(start >= 0 && end > start, 'PowerPoint insight helpers exist');
+const context = {};
+vm.createContext(context);
+vm.runInContext(html.slice(start, end), context);
+
+const input = {
+    english: true, effTarget: 85, eff: 82, totalActual: 1000,
+    lines: [
+        { line: '1', qty: 600, activeHours: 6, modelCount: 2, target: 600, eff: 95 },
+        { line: '2', qty: 300, activeHours: 5, modelCount: 1, target: 400, eff: 70 },
+        { line: '3', qty: 100, activeHours: 2, modelCount: 1, target: 0, eff: null }
+    ],
+    models: Array.from({ length: 9 }, (_, i) => ({ model: `M${i}`, qty: 100 + i * 10, hours: 2 })),
+    hours: { labels: ['08:00', '09:00', '10:00', '11:00'], actual: [100, 40, 0, 0], target: [100, 100, 100, 100], completed: [true, true, false, true] },
+    downtime: { totalLostMin: 100, byCategory: [
+        { categoryText: 'Machine', lostMin: 20, count: 2 },
+        { categoryText: 'Material', lostMin: 70, count: 1 },
+        { categoryText: 'Other', lostMin: 10, count: 4 },
+        { categoryText: 'Zero', lostMin: 0, count: 1 }
+    ] }
+};
+const r = context.buildPowerPointInsights(input);
+assert.equal(r.bestLine.line, '1');
+assert.equal(r.worstLine.line, '2', 'lines without Eff are not ranked');
+assert.deepEqual(Array.from(r.linesBelow, l => l.line), ['2']);
+assert.equal(r.lines[0].share, 60);
+assert.equal(r.lines[0].speed, 100);
+assert.equal(r.models[0].model, 'M8', 'models sorted by output');
+assert.equal(r.modelSlices.length, 8, 'top 7 plus an Others slice');
+assert.match(r.modelSlices[7].label, /Others \(2 models\)/);
+assert.equal(r.worstHour.label, '09:00', 'running or idle hours are not called the weakest');
+assert.equal(Math.round(r.worstHour.eff), 40);
+assert.deepEqual(Array.from(r.pareto, g => g.label), ['Material', 'Machine', 'Other'], 'sorted by minutes, zero dropped');
+assert.equal(r.pareto[1].cumulative, 90);
+assert.equal(r.downtimeEvents, 8);
+assert.ok(r.followUps.some(f => f.includes('Line 2')));
+assert.ok(r.followUps.some(f => f.includes('Material')) && r.followUps.some(f => f.includes('Machine')), 'vital few up to 80%');
+assert.ok(!r.followUps.some(f => f.includes('"Other"')), 'causes past 80% are not follow-ups');
+assert.match(r.takeaways.lines, /Line 1 leads at 95%.*Line 2 is lowest at 70%, a 25 pt gap/);
+assert.equal(r.summary[0].tone, 'bad');
+
+const tied = context.buildPowerPointInsights({ english: true, eff: 90, lines: [{ line: '1', qty: 5, eff: 90 }, { line: '2', qty: 5, eff: 90.4 }] });
+assert.equal(tied.bestLine, null, 'tied lines are not called best and lowest');
+
+const quiet = context.buildPowerPointInsights({ english: false, eff: 90, totalActual: 50,
+    lines: [{ line: '-', qty: 50, activeHours: 1, eff: 60 }], models: [{ model: 'A', qty: 50, hours: 1 }] });
+assert.equal(quiet.showLines, false, 'single unspecified line skips the line slide');
+assert.equal(quiet.linesBelow.length, 0, 'unspecified line is not reported as a line below target');
+assert.equal(quiet.pareto.length, 0);
+assert.equal(quiet.followUps.length, 1, 'nothing to chase gives a single keep-it-up item');
+assert.ok(quiet.summary.some(s => s.tone === 'good' && s.text.includes('Downtime')));
+
+const trend = { labels: ['a', 'b', 'c'], actual: [10, 30, 5], target: [20, 20, 0], eef: [50, null, 100] };
+assert.equal(context.powerPointTrendTakeaway(trend, 'output', true, 85), 'Total 45 pcs · peak b (30) · 1/2 periods met target');
+assert.equal(context.powerPointTrendTakeaway(trend, 'eef', true, 85), 'Average 75% · 1/2 periods at or above 85% · lowest a (50%)');
+console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');

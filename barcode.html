@@ -1165,7 +1165,7 @@
                 กดปุ่มด้านล่างแล้วไฟล์จะถูกดาวน์โหลดลงเครื่องให้อัตโนมัติ
                 ครั้งแรกอาจใช้เวลาสักครู่เพราะระบบต้องโหลดตัวสร้างเอกสารก่อน ครั้งถัดไปจะเร็วขึ้น ·
                 ไฟล์ Excel ใช้หัวข้อชุดเดียวกับ PDF แยกหัวข้อละ 1 ชีต (กราฟจะส่งออกเป็นตัวเลขแทนรูป) ·
-                PowerPoint เป็นสไลด์สรุป KPI และแนวโน้มรายชั่วโมง/ตามช่วงเวลาที่เลือกบนกราฟ โดยไม่ใช้รายการหัวข้อด้านบน
+                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, สัดส่วนรุ่น, Pareto Downtime, กราฟแนวโน้ม และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
             </div>
             </div>
 
@@ -11483,6 +11483,143 @@ function doPost(e) {
             return chunks;
         }
 
+        // Turns the frozen report numbers into slide-ready rankings and plain-language findings.
+        // Pure: everything it needs is passed in, so the PowerPoint test can run it on its own.
+        function buildPowerPointInsights(input) {
+            const english = !!input.english;
+            const t = (th, en) => english ? en : th;
+            const target = Number.isFinite(input.effTarget) ? input.effTarget : 85;
+            const fmt = n => Math.round(n).toLocaleString('en-US');
+            const pct = n => `${Math.round(n)}%`;
+            const lineName = line => line === '-' ? t('ไม่ระบุไลน์', 'Unspecified line') : `Line ${line}`;
+
+            const lines = (input.lines || []).map(l => ({
+                line: l.line, name: lineName(l.line), qty: Number(l.qty) || 0,
+                activeHours: Number(l.activeHours) || 0, modelCount: Number(l.modelCount) || 0,
+                eff: l.eff === null || l.eff === undefined || !Number.isFinite(Number(l.eff)) ? null : Number(l.eff)
+            }));
+            const lineTotal = lines.reduce((s, l) => s + l.qty, 0);
+            lines.forEach(l => {
+                l.share = lineTotal > 0 ? l.qty / lineTotal * 100 : 0;
+                l.speed = l.activeHours > 0 ? l.qty / l.activeHours : 0;
+            });
+            // A single "unspecified" line says nothing about lines, so the line slide is skipped.
+            const showLines = lines.length > 1 || (lines.length === 1 && lines[0].line !== '-');
+            const ranked = lines.filter(l => l.eff !== null).sort((a, b) => b.eff - a.eff);
+            // Naming a best and a lowest line only means something when they actually differ.
+            const spread = ranked.length > 1 ? ranked[0].eff - ranked[ranked.length - 1].eff : 0;
+            const bestLine = spread >= 1 ? ranked[0] : null;
+            const worstLine = spread >= 1 ? ranked[ranked.length - 1] : null;
+            const linesBelow = ranked.filter(l => l.eff < target && l.line !== '-').sort((a, b) => a.eff - b.eff);
+
+            const models = (input.models || []).map(m => ({ model: m.model, qty: Number(m.qty) || 0, hours: Number(m.hours) || 0 }))
+                .sort((a, b) => b.qty - a.qty);
+            const modelTotal = models.reduce((s, m) => s + m.qty, 0);
+            models.forEach(m => {
+                m.share = modelTotal > 0 ? m.qty / modelTotal * 100 : 0;
+                m.speed = m.hours > 0 ? m.qty / m.hours : 0;
+            });
+            const topCount = 7;
+            const modelSlices = models.slice(0, topCount).map(m => ({ label: m.model, qty: m.qty, share: m.share }));
+            if (models.length > topCount) {
+                const rest = models.slice(topCount).reduce((s, m) => s + m.qty, 0);
+                modelSlices.push({ label: t(`อื่น ๆ (${models.length - topCount} รุ่น)`, `Others (${models.length - topCount} models)`), qty: rest, share: modelTotal > 0 ? rest / modelTotal * 100 : 0 });
+            }
+
+            // Lowest completed hour with a target and output, the same hours the dashboard Eff% counts;
+            // an hour still running, or one nobody worked, would look unfairly low.
+            const hours = input.hours || { labels: [], actual: [], target: [], completed: [] };
+            let worstHour = null;
+            let bestHour = null;
+            (hours.labels || []).forEach((label, i) => {
+                const tg = Number(hours.target[i]) || 0;
+                const actual = Number(hours.actual[i]) || 0;
+                if (tg <= 0 || actual <= 0 || (hours.completed && hours.completed[i] === false)) return;
+                const h = { label, actual, target: tg };
+                h.eff = h.actual / tg * 100;
+                if (!worstHour || h.eff < worstHour.eff) worstHour = h;
+                if (!bestHour || h.eff > bestHour.eff) bestHour = h;
+            });
+
+            const downtime = input.downtime || { byCategory: [], totalLostMin: 0 };
+            const totalLost = Number(downtime.totalLostMin) || 0;
+            let cumulative = 0;
+            const pareto = (downtime.byCategory || [])
+                .map(g => ({ label: g.categoryText || g.category || t('อื่น ๆ', 'Other'), minutes: Number(g.lostMin) || 0, count: Number(g.count) || 0 }))
+                .filter(g => g.minutes > 0)
+                .sort((a, b) => b.minutes - a.minutes)
+                .map(g => {
+                    cumulative += g.minutes;
+                    return { ...g, share: totalLost > 0 ? g.minutes / totalLost * 100 : 0, cumulative: totalLost > 0 ? cumulative / totalLost * 100 : 0 };
+                });
+            const downtimeEvents = (downtime.byCategory || []).reduce((s, g) => s + (Number(g.count) || 0), 0);
+            // The "vital few": causes up to and including the one that crosses 80% of lost time.
+            const vitalFew = [];
+            for (const g of pareto) { vitalFew.push(g); if (g.cumulative >= 80) break; }
+
+            const eff = input.eff === null || input.eff === undefined ? null : Number(input.eff);
+            const tone = value => value === null ? 'neutral' : value >= target ? 'good' : 'bad';
+            const summary = [];
+            summary.push({ tone: tone(eff), text: eff === null
+                ? t(`ผลิตได้ ${fmt(input.totalActual || 0)} ชิ้น (ยังไม่มีเป้าหมายให้เทียบ)`, `Produced ${fmt(input.totalActual || 0)} pcs (no target to compare yet)`)
+                : t(`ผลิตได้ ${fmt(input.totalActual || 0)} ชิ้น · ประสิทธิภาพ ${pct(eff)} (เป้า ${target}%)`, `Produced ${fmt(input.totalActual || 0)} pcs · efficiency ${pct(eff)} (target ${target}%)`) });
+            if (bestLine) summary.push({ tone: tone(bestLine.eff), text: t(`ไลน์ที่ดีที่สุด: ${bestLine.name} — Eff ${pct(bestLine.eff)}, ${fmt(bestLine.qty)} ชิ้น`, `Best line: ${bestLine.name} — Eff ${pct(bestLine.eff)}, ${fmt(bestLine.qty)} pcs`) });
+            if (worstLine) summary.push({ tone: tone(worstLine.eff), text: t(`ไลน์ที่ต่ำสุด: ${worstLine.name} — Eff ${pct(worstLine.eff)}, ${fmt(worstLine.qty)} ชิ้น`, `Lowest line: ${worstLine.name} — Eff ${pct(worstLine.eff)}, ${fmt(worstLine.qty)} pcs`) });
+            if (models.length) summary.push({ tone: 'neutral', text: t(`รุ่นหลัก: ${models[0].model} — ${fmt(models[0].qty)} ชิ้น (${models[0].share.toFixed(1)}% ของทั้งหมด จาก ${models.length} รุ่น)`, `Main model: ${models[0].model} — ${fmt(models[0].qty)} pcs (${models[0].share.toFixed(1)}% of output across ${models.length} models)`) });
+            if (worstHour) summary.push({ tone: tone(worstHour.eff), text: t(`ช่วงเวลาที่ต่ำสุด: ${worstHour.label} — Eff ${pct(worstHour.eff)} (ได้ ${fmt(worstHour.actual)} จากเป้า ${fmt(worstHour.target)})`, `Weakest hour: ${worstHour.label} — Eff ${pct(worstHour.eff)} (${fmt(worstHour.actual)} of ${fmt(worstHour.target)} target)`) });
+            if (pareto.length) summary.push({ tone: 'bad', text: t(`Downtime รวม ${fmt(totalLost)} นาที จาก ${fmt(downtimeEvents)} ครั้ง · สาเหตุหลัก ${pareto[0].label} (${pareto[0].share.toFixed(0)}%)`, `Downtime ${fmt(totalLost)} min across ${fmt(downtimeEvents)} events · main cause ${pareto[0].label} (${pareto[0].share.toFixed(0)}%)`) });
+            else summary.push({ tone: 'good', text: t('ไม่มี Downtime ที่บันทึกไว้ในช่วงนี้', 'No downtime recorded for this period') });
+            if (ranked.length > 1) summary.push(linesBelow.length
+                ? { tone: 'bad', text: t(`ไลน์ที่ต่ำกว่าเป้า ${target}%: ${linesBelow.map(l => l.name).join(', ')}`, `Lines below the ${target}% target: ${linesBelow.map(l => l.name).join(', ')}`) }
+                : { tone: 'good', text: t(`ทุกไลน์ถึงเป้า ${target}%`, `Every line reached the ${target}% target`) });
+
+            const followUps = [];
+            linesBelow.forEach(l => followUps.push(t(`${l.name}: Eff ${pct(l.eff)} ต่ำกว่าเป้า ${Math.round(target - l.eff)} จุด — หาสาเหตุและแผนแก้ไข`, `${l.name}: Eff ${pct(l.eff)}, ${Math.round(target - l.eff)} pt below target — find the cause and an action plan`)));
+            vitalFew.forEach(g => followUps.push(t(`ลด Downtime จาก "${g.label}" — ${fmt(g.minutes)} นาที (${g.share.toFixed(0)}% ของเวลาที่เสีย)`, `Reduce downtime from "${g.label}" — ${fmt(g.minutes)} min (${g.share.toFixed(0)}% of lost time)`)));
+            if (worstHour && worstHour.eff < target) followUps.push(t(`ตรวจสอบช่วง ${worstHour.label} ที่ทำได้ ${pct(worstHour.eff)} ของเป้า`, `Review the ${worstHour.label} hour, which reached ${pct(worstHour.eff)} of target`));
+            if (!followUps.length) followUps.push(t('ทุกตัวชี้วัดถึงเป้า — รักษามาตรฐานการทำงานนี้ไว้', 'All indicators met target — keep this standard'));
+
+            const takeaways = {
+                lines: bestLine && worstLine
+                    ? t(`${bestLine.name} นำด้วย Eff ${pct(bestLine.eff)} · ${worstLine.name} ต่ำสุดที่ ${pct(worstLine.eff)} ห่างกัน ${Math.round(bestLine.eff - worstLine.eff)} จุด`, `${bestLine.name} leads at ${pct(bestLine.eff)} Eff · ${worstLine.name} is lowest at ${pct(worstLine.eff)}, a ${Math.round(bestLine.eff - worstLine.eff)} pt gap`)
+                    : lines.length ? t(`${lines[0].name} ผลิตมากที่สุด ${fmt(lines[0].qty)} ชิ้น (${lines[0].share.toFixed(0)}%)`, `${lines[0].name} produced the most: ${fmt(lines[0].qty)} pcs (${lines[0].share.toFixed(0)}%)`) : '',
+                models: models.length
+                    ? t(`${Math.min(3, models.length)} รุ่นแรกคิดเป็น ${models.slice(0, 3).reduce((s, m) => s + m.share, 0).toFixed(0)}% ของยอดทั้งหมด`, `The top ${Math.min(3, models.length)} models make up ${models.slice(0, 3).reduce((s, m) => s + m.share, 0).toFixed(0)}% of output`)
+                    : '',
+                pareto: vitalFew.length
+                    ? t(`${vitalFew.length} สาเหตุแรก (${vitalFew.map(g => g.label).join(', ')}) คิดเป็น ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% ของเวลาที่เสีย`, `The top ${vitalFew.length} cause${vitalFew.length > 1 ? 's' : ''} (${vitalFew.map(g => g.label).join(', ')}) account for ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% of lost time`)
+                    : ''
+            };
+
+            return { target, lines, showLines, bestLine, worstLine, linesBelow, models, modelSlices, worstHour, bestHour,
+                pareto, totalLost, downtimeEvents, summary, followUps, takeaways };
+        }
+
+        // One-line reading of a trend chunk, shown under each trend chart.
+        function powerPointTrendTakeaway(trend, kind, english, target) {
+            const t = (th, en) => english ? en : th;
+            if (kind === 'eef') {
+                const values = trend.eef.map((v, i) => ({ v, label: trend.labels[i] })).filter(p => p.v !== null);
+                if (!values.length) return '';
+                const avg = values.reduce((s, p) => s + p.v, 0) / values.length;
+                const low = values.reduce((a, b) => b.v < a.v ? b : a);
+                const met = values.filter(p => p.v >= target).length;
+                return t(`เฉลี่ย ${Math.round(avg)}% · ถึงเป้า ${target}% ${met}/${values.length} ช่วง · ต่ำสุด ${low.label} (${Math.round(low.v)}%)`,
+                    `Average ${Math.round(avg)}% · ${met}/${values.length} periods at or above ${target}% · lowest ${low.label} (${Math.round(low.v)}%)`);
+            }
+            const points = trend.labels.map((label, i) => ({ label, actual: trend.actual[i] || 0, target: trend.target[i] || 0 }));
+            const withTarget = points.filter(p => p.target > 0);
+            const top = points.reduce((a, b) => b.actual > a.actual ? b : a, points[0]);
+            const total = points.reduce((s, p) => s + p.actual, 0);
+            const parts = [t(`รวม ${Math.round(total).toLocaleString('en-US')} ชิ้น`, `Total ${Math.round(total).toLocaleString('en-US')} pcs`),
+                t(`สูงสุด ${top.label} (${Math.round(top.actual).toLocaleString('en-US')})`, `peak ${top.label} (${Math.round(top.actual).toLocaleString('en-US')})`)];
+            if (withTarget.length) {
+                const met = withTarget.filter(p => p.actual >= p.target).length;
+                parts.push(t(`ถึงเป้า ${met}/${withTarget.length} ช่วง`, `${met}/${withTarget.length} periods met target`));
+            }
+            return parts.join(' · ');
+        }
+
         function powerPointChartImage(trend, kind, english) {
             const canvas = document.createElement('canvas');
             canvas.width = 1600;
@@ -11518,6 +11655,28 @@ function doPost(e) {
             return image;
         }
 
+        // Renders any Chart.js config to a PNG for a slide; fonts match the trend charts.
+        function powerPointRenderChart(config, width, height) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            config.options = Object.assign({ responsive: false, animation: false, devicePixelRatio: 1 }, config.options || {});
+            const chart = new Chart(canvas.getContext('2d'), config);
+            const image = canvas.toDataURL('image/png');
+            chart.destroy();
+            return image;
+        }
+
+        const PPT_COLOR = { navy: '1E1B4B', indigo: '4338CA', accent: '6366F1', soft: 'EEF2FF', border: 'E2E8F0',
+            text: '1E293B', sub: '64748B', good: '16A34A', warn: 'D97706', bad: 'DC2626', muted: '94A3B8' };
+
+        function powerPointEffColor(eff, target) {
+            if (eff === null || eff === undefined || !Number.isFinite(Number(eff))) return PPT_COLOR.muted;
+            if (eff >= target) return PPT_COLOR.good;
+            if (eff >= target - 5) return PPT_COLOR.warn;
+            return PPT_COLOR.bad;
+        }
+
         async function generatePowerPointReport() {
             if (!filteredScans.length) {
                 return Swal.fire({ icon: 'warning', title: 'ยังไม่มีข้อมูลให้ออกรายงาน', text: 'กรุณาเลือกช่วงวันที่ที่มีข้อมูลการสแกนก่อนสร้างรายงานครับ' });
@@ -11534,6 +11693,34 @@ function doPost(e) {
             if (!trends.period || !trends.period.labels.length) {
                 return Swal.fire({ icon: 'warning', title: 'ไม่มีข้อมูลแนวโน้มให้ส่งออก', text: 'กรุณาเลือกช่วงวันที่ที่มียอดสแกน OK ก่อนสร้าง PowerPoint' });
             }
+
+            // Freeze every number the slides use before any await, so auto-refresh cannot mix periods.
+            const modelStats = {};
+            filteredScans.forEach(s => {
+                if (String(s.status).toUpperCase() !== 'OK') return;
+                const m = modelStats[s.model] || (modelStats[s.model] = { qty: 0, hours: new Set() });
+                m.qty += (s.qty || 1);
+                m.hours.add(`${s.prodDate}_${s.hour}`);
+            });
+            let downtime = { byCategory: [], totalLostMin: 0 };
+            try {
+                downtime = computeIncidentDowntime(scope.startDate, scope.endDate, scope.lineValue, scope.shiftValue);
+            } catch (err) {
+                console.warn('PowerPoint: downtime summary unavailable', err);
+            }
+            const insights = buildPowerPointInsights({
+                english,
+                effTarget: REPORT_EFF_TARGET,
+                eff: lastHourlySummary ? lastHourlySummary.effPercent : null,
+                // All OK scans, like the KPI card; the hourly summary's total counts completed hours only.
+                totalActual: Object.values(modelStats).reduce((sum, m) => sum + m.qty, 0),
+                lines: lastHourlySummary ? lastHourlySummary.byLine : [],
+                models: Object.entries(modelStats).map(([model, m]) => ({ model, qty: m.qty, hours: m.hours.size })),
+                hours: trends.hour ? { labels: trends.hour.labels, actual: trends.hour.actual, target: trends.hour.target,
+                    completed: lastHourlySummary && lastHourlySummary.completed ? lastHourlySummary.completed.slice() : [] } : null,
+                downtime
+            });
+
             closeExportModal();
             Swal.fire({ title: 'กำลังสร้าง PowerPoint', text: 'กำลังจัดเตรียมกราฟและสไลด์', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
             try {
@@ -11548,6 +11735,8 @@ function doPost(e) {
                 }
                 if (!window.PptxGenJS || !window.Chart) throw new Error('ไม่พบไลบรารีสร้าง PowerPoint หรือกราฟ');
                 if (document.fonts && document.fonts.ready) await document.fonts.ready;
+                const C = PPT_COLOR;
+                const target = insights.target;
                 const ppt = new window.PptxGenJS();
                 ppt.layout = 'LAYOUT_WIDE';
                 ppt.author = 'H9 Production';
@@ -11556,34 +11745,224 @@ function doPost(e) {
                 ppt.lang = english ? 'en-US' : 'th-TH';
                 ppt.theme = { headFontFace: 'Sarabun', bodyFontFace: 'Sarabun', lang: ppt.lang };
                 const text = (th, en) => english ? en : th;
-                const addTitle = (slide, title, subtitle) => {
-                    slide.background = { color: 'FFFFFF' };
-                    slide.addText(title, { x: 0.55, y: 0.3, w: 12.2, h: 0.45, fontFace: 'Sarabun', fontSize: 24, bold: true, color: '1E293B', margin: 0, breakLine: false });
-                    slide.addText(subtitle, { x: 0.55, y: 0.82, w: 12.2, h: 0.3, fontFace: 'Sarabun', fontSize: 11, color: '64748B', margin: 0 });
-                    if (demo) slide.addText(text('ข้อมูลตัวอย่าง', 'DEMO DATA'), { x: 10.5, y: 0.32, w: 2.25, h: 0.3, fontSize: 13, color: 'C2410C', align: 'right', margin: 0 });
-                };
+                const fmt = n => Math.round(Number(n) || 0).toLocaleString('en-US');
                 const range = scope.startDate === scope.endDate ? scope.startDate : `${scope.startDate} – ${scope.endDate}`;
-                const slide = ppt.addSlide();
-                addTitle(slide, text('สรุปผลการผลิต', 'Production overview'), `${text('วันผลิต', 'Production dates')}: ${range}`);
-                slide.addText(`${text('กะ', 'Shift')}: ${scope.shift}    |    ${text('ไลน์', 'Line')}: ${scope.line}\nJob: ${scope.job}    |    ${text('รุ่น', 'Model')}: ${scope.model}`, {
-                    x: 0.65, y: 1.35, w: 12.0, h: 0.9, fontSize: 15, color: '475569', breakLine: false, margin: 0.05, fit: 'shrink'
+                const scopeLine = `${text('กะ', 'Shift')}: ${scope.shift}  ·  ${text('ไลน์', 'Line')}: ${scope.line}  ·  Job: ${scope.job}  ·  ${text('รุ่น', 'Model')}: ${scope.model}`;
+
+                // Logo is 273×172 px; keep its ratio wherever it is placed.
+                const LOGO_RATIO = 273 / 172;
+                ppt.defineSlideMaster({
+                    title: 'H9_CONTENT',
+                    background: { color: 'F8FAFC' },
+                    objects: [
+                        { rect: { x: 0, y: 0, w: '100%', h: 1.0, fill: { color: C.navy } } },
+                        { rect: { x: 0, y: 1.0, w: '100%', h: 0.06, fill: { color: C.accent } } },
+                        { rect: { x: 0, y: 7.05, w: '100%', h: 0.45, fill: { color: 'FFFFFF' }, line: { color: C.border, width: 0.75 } } },
+                        { image: { data: REPORT_LOGO_DATA_URI, x: 0.45, y: 7.1, w: 0.35 * LOGO_RATIO, h: 0.35 } },
+                        { text: { text: `H9 Production · ${range}`, options: { x: 1.15, y: 7.1, w: 8, h: 0.35, fontSize: 10, color: C.sub, margin: 0, valign: 'middle' } } }
+                    ],
+                    slideNumber: { x: 12.3, y: 7.1, w: 0.6, h: 0.35, fontSize: 10, color: C.sub, align: 'right' }
                 });
-                const metricLabels = [text('ยอดสแกน OK (PCS)', 'OK output (PCS)'), text('ความเร็วเฉลี่ย (PCS/ชม.)', 'Average speed (PCS/hr)'), text('จำนวนรุ่น', 'Models'), text('ประสิทธิภาพ Eff%', 'Efficiency Eff%')];
-                metrics.forEach((value, i) => {
-                    const x = 0.65 + i * 3.1;
-                    slide.addShape(ppt.ShapeType.roundRect, { x, y: 2.7, w: 2.9, h: 1.35, rectRadius: 0.1, fill: { color: 'F1F5F9' }, line: { color: 'E2E8F0' } });
-                    slide.addText(metricLabels[i], { x: x + 0.15, y: 2.9, w: 2.6, h: 0.28, fontSize: 13, color: '64748B', margin: 0, fit: 'shrink' });
-                    slide.addText(String(value), { x: x + 0.15, y: 3.3, w: 2.6, h: 0.45, fontSize: 23, bold: true, color: '4338CA', margin: 0, fit: 'shrink' });
+
+                const addPage = (title, subtitle) => {
+                    const page = ppt.addSlide({ masterName: 'H9_CONTENT' });
+                    page.addText(title, { x: 0.5, y: 0.14, w: 10.5, h: 0.45, fontSize: 24, bold: true, color: 'FFFFFF', margin: 0, fit: 'shrink' });
+                    page.addText(subtitle || `${text('วันผลิต', 'Production dates')}: ${range}`, { x: 0.5, y: 0.6, w: 10.5, h: 0.28, fontSize: 11, color: 'C7D2FE', margin: 0, fit: 'shrink' });
+                    if (demo) page.addText(text('ข้อมูลตัวอย่าง', 'DEMO DATA'), { x: 10.6, y: 0.3, w: 2.3, h: 0.36, fontSize: 12, bold: true, color: 'FFFFFF', align: 'center', fill: { color: 'C2410C' }, margin: 0 });
+                    return page;
+                };
+                const addTakeaway = (page, message, y = 6.0) => {
+                    if (!message) return;
+                    page.addShape(ppt.ShapeType.rect, { x: 0.55, y, w: 12.2, h: 0.55, fill: { color: C.soft }, line: { color: 'C7D2FE', width: 0.75 } });
+                    page.addShape(ppt.ShapeType.rect, { x: 0.55, y, w: 0.08, h: 0.55, fill: { color: C.accent }, line: { color: C.accent, width: 0 } });
+                    page.addText([
+                        { text: text('ประเด็นสำคัญ: ', 'Key takeaway: '), options: { bold: true, color: C.indigo } },
+                        { text: message, options: { color: C.text } }
+                    ], { x: 0.8, y, w: 11.85, h: 0.55, fontSize: 13, margin: 0, valign: 'middle', fit: 'shrink' });
+                };
+                const addFootnote = (page, note) => page.addText(note, { x: 0.6, y: 6.62, w: 12.1, h: 0.36, fontSize: 9, color: C.sub, margin: 0, fit: 'shrink', valign: 'top' });
+                const tableHeader = labels => labels.map((label, i) => ({ text: label, options: { bold: true, color: 'FFFFFF', fill: { color: C.indigo }, align: i ? 'right' : 'left' } }));
+
+                // ---- Cover ----
+                const cover = ppt.addSlide();
+                cover.background = { color: C.navy };
+                cover.addShape(ppt.ShapeType.rect, { x: 0, y: 0, w: 0.25, h: 7.5, fill: { color: C.accent }, line: { color: C.accent, width: 0 } });
+                cover.addShape(ppt.ShapeType.roundRect, { x: 0.85, y: 0.8, w: 2.3, h: 2.3 / LOGO_RATIO + 0.3, rectRadius: 0.12, fill: { color: 'FFFFFF' }, line: { color: 'FFFFFF' } });
+                cover.addImage({ data: REPORT_LOGO_DATA_URI, x: 1.0, y: 0.95, w: 2.0, h: 2.0 / LOGO_RATIO });
+                cover.addText(text('รายงานสรุปการผลิต', 'Production Report'), { x: 0.85, y: 2.9, w: 11.5, h: 0.9, fontSize: 42, bold: true, color: 'FFFFFF', margin: 0 });
+                cover.addText('H9 Production', { x: 0.85, y: 3.75, w: 11.5, h: 0.5, fontSize: 20, color: 'A5B4FC', margin: 0 });
+                cover.addShape(ppt.ShapeType.rect, { x: 0.85, y: 4.45, w: 1.6, h: 0.06, fill: { color: C.accent }, line: { color: C.accent, width: 0 } });
+                cover.addText(`${text('วันผลิต', 'Production dates')}: ${range}`, { x: 0.85, y: 4.7, w: 11.5, h: 0.45, fontSize: 18, color: 'FFFFFF', margin: 0 });
+                cover.addText(scopeLine, { x: 0.85, y: 5.2, w: 11.5, h: 0.4, fontSize: 13, color: 'C7D2FE', margin: 0, fit: 'shrink' });
+                const created = new Date();
+                cover.addText(`${text('สร้างเมื่อ', 'Generated')} ${created.toISOString().slice(0, 10)} ${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}${demo ? ` · ${text('ข้อมูลตัวอย่าง', 'DEMO DATA')}` : ''}`,
+                    { x: 0.85, y: 6.7, w: 11.5, h: 0.35, fontSize: 11, color: '818CF8', margin: 0 });
+
+                // ---- KPI overview ----
+                const overview = addPage(text('ภาพรวมตัวชี้วัด', 'KPI overview'), `${text('วันผลิต', 'Production dates')}: ${range}  ·  ${scopeLine}`);
+                const effValue = lastHourlySummary ? lastHourlySummary.effPercent : null;
+                const effGap = effValue === null ? null : effValue - target;
+                const kpis = [
+                    { label: text('ยอดสแกน OK', 'OK output'), value: metrics[0], sub: text('ชิ้น (PCS)', 'pieces'), color: C.indigo },
+                    { label: text('ความเร็วเฉลี่ย', 'Average speed'), value: metrics[1], sub: text('ชิ้น / ชั่วโมง', 'pcs / hour'), color: C.indigo },
+                    { label: text('จำนวนรุ่น', 'Models'), value: metrics[2], sub: text('รุ่นที่ผลิต', 'models produced'), color: C.indigo },
+                    { label: text('ประสิทธิภาพ Eff%', 'Efficiency Eff%'), value: metrics[3], color: powerPointEffColor(effValue, target),
+                        sub: effGap === null ? text(`เป้า ${target}%`, `target ${target}%`)
+                            : `${effGap >= 0 ? '▲' : '▼'} ${effGap >= 0 ? '+' : ''}${effGap} pt ${text(`เทียบเป้า ${target}%`, `vs ${target}% target`)}` },
+                    { label: text('ไลน์ที่ผลิต', 'Lines running'), value: String(insights.lines.filter(l => l.line !== '-').length || '-'), sub: text('ไลน์', 'lines'), color: C.indigo },
+                    { label: text('ไลน์ต่ำกว่าเป้า', 'Lines below target'), value: String(insights.linesBelow.length), sub: text(`Eff < ${target}%`, `Eff < ${target}%`), color: insights.linesBelow.length ? C.bad : C.good },
+                    { label: 'Downtime', value: fmt(insights.totalLost), sub: text(`นาที · ${fmt(insights.downtimeEvents)} ครั้ง`, `min · ${fmt(insights.downtimeEvents)} events`), color: insights.totalLost > 0 ? C.bad : C.good },
+                    { label: text('สาเหตุหลัก', 'Top downtime cause'), value: insights.pareto.length ? insights.pareto[0].label : '-', sub: insights.pareto.length ? `${insights.pareto[0].share.toFixed(0)}% ${text('ของเวลาที่เสีย', 'of lost time')}` : text('ไม่มีบันทึก', 'none recorded'), color: insights.pareto.length ? C.bad : C.muted, small: true }
+                ];
+                kpis.forEach((k, i) => {
+                    const x = 0.55 + (i % 4) * 3.07;
+                    const y = 1.45 + Math.floor(i / 4) * 2.2;
+                    overview.addShape(ppt.ShapeType.roundRect, { x, y, w: 2.9, h: 1.95, rectRadius: 0.08, fill: { color: 'FFFFFF' }, line: { color: C.border, width: 1 }, shadow: { type: 'outer', blur: 3, offset: 1, angle: 90, color: '000000', opacity: 0.12 } });
+                    overview.addShape(ppt.ShapeType.rect, { x, y, w: 2.9, h: 0.09, fill: { color: k.color }, line: { color: k.color, width: 0 } });
+                    overview.addText(k.label, { x: x + 0.2, y: y + 0.25, w: 2.5, h: 0.32, fontSize: 13, color: C.sub, margin: 0, fit: 'shrink' });
+                    overview.addText(String(k.value), { x: x + 0.2, y: y + 0.62, w: 2.5, h: 0.75, fontSize: k.small ? 20 : 32, bold: true, color: k.color, margin: 0, valign: 'middle', fit: 'shrink' });
+                    overview.addText(k.sub, { x: x + 0.2, y: y + 1.45, w: 2.5, h: 0.3, fontSize: 11, color: C.sub, margin: 0, fit: 'shrink' });
                 });
-                slide.addText(text('สไลด์ถัดไปแสดงยอดจริงเทียบเป้าและแนวโน้มตามเวลา', 'The following slides show actual output, targets and trends over time.'), { x: 0.65, y: 4.55, w: 12, h: 0.5, fontSize: 15, color: '475569', margin: 0 });
+                addTakeaway(overview, insights.summary[0] ? insights.summary[0].text : '', 6.0);
+
+                // ---- Executive summary ----
+                const summarySlide = addPage(text('สรุปสำหรับผู้บริหาร', 'Executive summary'));
+                const toneColor = { good: C.good, bad: C.bad, neutral: C.accent };
+                const rowH = Math.min(0.72, 5.5 / Math.max(insights.summary.length, 1));
+                insights.summary.forEach((item, i) => {
+                    const y = 1.4 + i * rowH;
+                    summarySlide.addShape(ppt.ShapeType.roundRect, { x: 0.55, y, w: 12.2, h: rowH - 0.12, rectRadius: 0.06, fill: { color: 'FFFFFF' }, line: { color: C.border, width: 0.75 } });
+                    summarySlide.addShape(ppt.ShapeType.ellipse, { x: 0.8, y: y + (rowH - 0.12) / 2 - 0.11, w: 0.22, h: 0.22, fill: { color: toneColor[item.tone] }, line: { color: toneColor[item.tone], width: 0 } });
+                    summarySlide.addText(item.text, { x: 1.2, y, w: 11.4, h: rowH - 0.12, fontSize: 16, color: C.text, margin: 0, valign: 'middle', fit: 'shrink' });
+                });
+
+                // ---- Lines ----
+                if (insights.showLines) {
+                    const page = addPage(text('เปรียบเทียบประสิทธิภาพรายไลน์', 'Line comparison'));
+                    const lines = insights.lines.slice().sort((a, b) => (b.eff === null ? -1 : b.eff) - (a.eff === null ? -1 : a.eff));
+                    const hasEff = lines.some(l => l.eff !== null);
+                    const chartImage = powerPointRenderChart({
+                        type: 'bar',
+                        data: { labels: lines.map(l => l.name), datasets: [{
+                            label: hasEff ? 'Eff %' : text('ยอดผลิต (PCS)', 'Output (PCS)'),
+                            data: lines.map(l => hasEff ? (l.eff === null ? 0 : Math.round(l.eff)) : l.qty),
+                            backgroundColor: lines.map(l => '#' + (hasEff ? powerPointEffColor(l.eff, target) : C.indigo)),
+                            borderRadius: 6, barThickness: Math.max(18, Math.min(60, 360 / lines.length))
+                        }] },
+                        options: {
+                            indexAxis: 'y',
+                            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+                            layout: { padding: { top: 10, right: 30, bottom: 5, left: 5 } },
+                            scales: {
+                                x: { beginAtZero: true, suggestedMax: hasEff ? 120 : undefined, ticks: { font: { family: 'Prompt', size: 18 }, callback: v => hasEff ? `${v}%` : Number(v).toLocaleString() }, grid: { color: '#e2e8f0' } },
+                                y: { ticks: { font: { family: 'Prompt', size: 20, weight: 'bold' } }, grid: { display: false } }
+                            }
+                        },
+                        plugins: hasEff ? [{
+                            id: 'targetLine',
+                            afterDraw(chart) {
+                                const x = chart.scales.x.getPixelForValue(target);
+                                const { top, bottom } = chart.chartArea;
+                                const ctx = chart.ctx;
+                                ctx.save();
+                                ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.setLineDash([10, 6]);
+                                ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+                                ctx.setLineDash([]); ctx.fillStyle = '#ef4444'; ctx.font = 'bold 18px Prompt';
+                                ctx.fillText(`${text('เป้า', 'Target')} ${target}%`, x + 6, top + 18);
+                                ctx.restore();
+                            }
+                        }] : []
+                    }, 1000, 640);
+                    page.addImage({ data: chartImage, x: 0.5, y: 1.3, w: 6.6, h: 4.22 });
+                    const rows = [tableHeader([text('ไลน์', 'Line'), text('ยอด (PCS)', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr', 'Eff %'])];
+                    insights.lines.forEach(l => rows.push([
+                        { text: l.name, options: { bold: true } },
+                        { text: fmt(l.qty), options: { align: 'right' } },
+                        { text: `${l.share.toFixed(1)}%`, options: { align: 'right' } },
+                        { text: fmt(l.speed), options: { align: 'right' } },
+                        { text: l.eff === null ? '-' : `${Math.round(l.eff)}%`, options: { align: 'right', bold: true, color: powerPointEffColor(l.eff, target) } }
+                    ]));
+                    page.addTable(rows.slice(0, 13), { x: 7.35, y: 1.35, w: 5.4, colW: [1.5, 1.1, 0.95, 0.85, 1.0], fontSize: 12, color: C.text,
+                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.36, autoPage: false });
+                    addTakeaway(page, insights.takeaways.lines);
+                    addFootnote(page, text(`Eff % คิดจากชั่วโมงที่จบแล้ว · เส้นประสีแดง = เป้า ${target}% · เขียว ≥ ${target}%, เหลือง ≥ ${target - 5}%, แดงต่ำกว่านั้น`, `Eff % uses completed hours · dashed red line = ${target}% target · green ≥ ${target}%, amber ≥ ${target - 5}%, red below`));
+                }
+
+                // ---- Models ----
+                if (insights.models.length) {
+                    const page = addPage(text('สัดส่วนยอดผลิตตามรุ่น', 'Output by model'));
+                    const palette = ['#4338ca', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#94a3b8'];
+                    const slices = insights.modelSlices;
+                    const doughnut = powerPointRenderChart({
+                        type: 'doughnut',
+                        data: { labels: slices.map(s => s.label), datasets: [{ data: slices.map(s => s.qty), backgroundColor: slices.map((_, i) => palette[i % palette.length]), borderColor: '#ffffff', borderWidth: 3 }] },
+                        options: {
+                            cutout: '58%',
+                            plugins: { legend: { position: 'right', labels: { font: { family: 'Prompt', size: 26 }, boxWidth: 28, padding: 16,
+                                generateLabels: chart => chart.data.labels.map((label, i) => ({ text: `${label}  ${slices[i].share.toFixed(1)}%`, fillStyle: palette[i % palette.length], strokeStyle: '#ffffff', index: i })) } }, tooltip: { enabled: false } },
+                            layout: { padding: 10 }
+                        }
+                    }, 1100, 640);
+                    page.addImage({ data: doughnut, x: 0.45, y: 1.3, w: 7.0, h: 4.07 });
+                    page.addText([{ text: fmt(insights.models.reduce((s, m) => s + m.qty, 0)), options: { fontSize: 22, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 11, color: C.sub } }],
+                        { x: 1.25, y: 2.95, w: 1.95, h: 0.8, align: 'center', margin: 0, valign: 'middle' });
+                    const rows = [tableHeader(['#', text('รุ่น', 'Model'), text('ยอด (PCS)', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr'])];
+                    insights.models.slice(0, 10).forEach((m, i) => rows.push([
+                        { text: String(i + 1), options: { color: C.sub } },
+                        { text: m.model, options: { bold: true } },
+                        { text: fmt(m.qty), options: { align: 'right' } },
+                        { text: `${m.share.toFixed(1)}%`, options: { align: 'right' } },
+                        { text: fmt(m.speed), options: { align: 'right' } }
+                    ]));
+                    page.addTable(rows, { x: 7.65, y: 1.35, w: 5.1, colW: [0.4, 1.9, 1.05, 0.9, 0.85], fontSize: 11, color: C.text,
+                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.36, autoPage: false });
+                    addTakeaway(page, insights.takeaways.models);
+                    addFootnote(page, text(`แสดง ${Math.min(10, insights.models.length)} จาก ${insights.models.length} รุ่นในตาราง · PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน`, `Table shows ${Math.min(10, insights.models.length)} of ${insights.models.length} models · PCS/hr = output ÷ hours in which the model was scanned`));
+                }
+
+                // ---- Downtime Pareto ----
+                if (insights.pareto.length) {
+                    const page = addPage(text('Pareto สาเหตุ Downtime', 'Downtime Pareto'));
+                    const items = insights.pareto.slice(0, 10);
+                    const pareto = powerPointRenderChart({
+                        type: 'bar',
+                        data: { labels: items.map(g => g.label.length > 22 ? g.label.slice(0, 21) + '…' : g.label), datasets: [
+                            { type: 'bar', label: text('Downtime (นาที)', 'Downtime (min)'), data: items.map(g => Math.round(g.minutes)), backgroundColor: items.map((_, i) => i === 0 ? '#dc2626' : '#f87171'), borderRadius: 4, yAxisID: 'y', order: 2 },
+                            { type: 'line', label: text('สะสม %', 'Cumulative %'), data: items.map(g => Math.round(g.cumulative)), borderColor: '#1e1b4b', backgroundColor: '#1e1b4b', borderWidth: 4, pointRadius: 6, yAxisID: 'y1', order: 1 }
+                        ] },
+                        options: {
+                            plugins: { legend: { labels: { font: { family: 'Prompt', size: 20 }, boxWidth: 30 } }, tooltip: { enabled: false } },
+                            layout: { padding: { top: 10, right: 15, bottom: 5, left: 10 } },
+                            scales: {
+                                x: { ticks: { autoSkip: false, maxRotation: 30, font: { family: 'Prompt', size: 17 } }, grid: { display: false } },
+                                y: { beginAtZero: true, position: 'left', ticks: { font: { family: 'Prompt', size: 17 } }, title: { display: true, text: text('นาที', 'minutes'), font: { family: 'Prompt', size: 18 } }, grid: { color: '#e2e8f0' } },
+                                y1: { beginAtZero: true, max: 100, position: 'right', ticks: { font: { family: 'Prompt', size: 17 }, callback: v => `${v}%` }, grid: { display: false } }
+                            }
+                        }
+                    }, 1250, 640);
+                    page.addImage({ data: pareto, x: 0.45, y: 1.3, w: 8.2, h: 4.2 });
+                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), '%'])];
+                    items.forEach(g => rows.push([
+                        { text: g.label },
+                        { text: fmt(g.count), options: { align: 'right' } },
+                        { text: fmt(g.minutes), options: { align: 'right', bold: true, color: C.bad } },
+                        { text: `${g.share.toFixed(0)}%`, options: { align: 'right' } }
+                    ]));
+                    page.addTable(rows, { x: 8.85, y: 1.35, w: 3.9, colW: [1.7, 0.8, 0.75, 0.65], fontSize: 10, color: C.text,
+                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.34, autoPage: false });
+                    addTakeaway(page, insights.takeaways.pareto);
+                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.) · ตัวเลขชุดเดียวกับรายงาน PDF/Excel · เปลี่ยนรุ่นคิดจากช่วงสแกน`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h) · same figures as the PDF/Excel report · changeovers are measured from scans`));
+                }
+
+                // ---- Trends ----
                 const periodNames = { day: text('รายวัน', 'Daily'), month: text('รายเดือน', 'Monthly'), quarter: text('รายไตรมาส', 'Quarterly'), year: text('รายปี', 'Yearly') };
                 const addTrendSlides = (data, kind, title, footnote) => {
                     const chunks = splitPowerPointTrend(data);
                     chunks.forEach((chunk, index) => {
-                        const page = ppt.addSlide();
-                        addTitle(page, `${title}${chunks.length > 1 ? ` (${index + 1}/${chunks.length})` : ''}`, `${text('วันผลิต', 'Production dates')}: ${range}`);
-                        page.addImage({ data: powerPointChartImage(chunk, kind, english), x: 0.55, y: 1.2, w: 12.2, h: 4.65 });
-                        page.addText(footnote, { x: 0.65, y: 6.15, w: 12, h: 0.8, fontSize: 11, color: '64748B', margin: 0, fit: 'shrink' });
+                        const page = addPage(`${title}${chunks.length > 1 ? ` (${index + 1}/${chunks.length})` : ''}`);
+                        page.addImage({ data: powerPointChartImage(chunk, kind, english), x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
+                        addTakeaway(page, powerPointTrendTakeaway(chunk, kind, english, target));
+                        addFootnote(page, footnote);
                     });
                 };
                 addTrendSlides(trends.period, 'output', `${text('แนวโน้มยอดผลิต', 'Output trend')} ${periodNames[period]}`, text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · เป้าหมายตามกราฟบนหน้าจอ · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Targets follow the dashboard. Daily views over 31 days show only dates with scans.'));
@@ -11593,7 +11972,19 @@ function doPost(e) {
                 if (trends.hour && trends.hour.labels.length) {
                     addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
                 }
-                const fileName = `H9-Production-Trends${english ? '-EN' : ''}_${scope.startDate}${scope.endDate !== scope.startDate ? '_to_' + scope.endDate : ''}.pptx`;
+
+                // ---- Follow-ups ----
+                const closing = addPage(text('ประเด็นที่ต้องติดตาม', 'Points to follow up'));
+                const items = insights.followUps.slice(0, 7);
+                const itemH = Math.min(0.72, 5.4 / items.length);
+                items.forEach((item, i) => {
+                    const y = 1.45 + i * itemH;
+                    closing.addShape(ppt.ShapeType.ellipse, { x: 0.6, y: y + (itemH - 0.12) / 2 - 0.22, w: 0.44, h: 0.44, fill: { color: C.indigo }, line: { color: C.indigo, width: 0 } });
+                    closing.addText(String(i + 1), { x: 0.6, y: y + (itemH - 0.12) / 2 - 0.22, w: 0.44, h: 0.44, fontSize: 14, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle', margin: 0 });
+                    closing.addText(item, { x: 1.25, y, w: 11.5, h: itemH - 0.12, fontSize: 16, color: C.text, margin: 0, valign: 'middle', fit: 'shrink' });
+                });
+
+                const fileName = `H9-Production-Report${english ? '-EN' : ''}_${scope.startDate}${scope.endDate !== scope.startDate ? '_to_' + scope.endDate : ''}.pptx`;
                 await ppt.writeFile({ fileName });
                 Swal.fire({ icon: 'success', title: 'ดาวน์โหลด PowerPoint แล้ว', text: fileName, timer: 3000, showConfirmButton: false });
             } catch (err) {
