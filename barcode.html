@@ -11714,6 +11714,55 @@ function doPost(e) {
             return { types, options };
         }
 
+        // pptxgenjs writes a missing value (e.g. a period with no %EEF) as an empty point, <c:v></c:v>.
+        // PowerPoint reads that as a broken chart and asks to repair the file, so drop those points:
+        // a missing point is a gap, which is what displayBlanksAs 'gap' draws.
+        function stripEmptyPowerPointChartPoints(xml) {
+            return String(xml).replace(/<c:pt idx="\d+">\s*<c:v>\s*<\/c:v>\s*<\/c:pt>/g, '');
+        }
+
+        // Same for the chart's embedded workbook (opened by "Edit Data"): an empty <v></v> cell.
+        function stripEmptyWorksheetCells(xml) {
+            return String(xml).replace(/<c r="[A-Z]+\d+"[^>]*>\s*<v>\s*<\/v>\s*<\/c>/g, '');
+        }
+
+        // Writes the deck, cleans its charts, and returns a Blob ready to download.
+        async function buildCleanPowerPointBlob(ppt) {
+            const Zip = window.JSZip;
+            const data = await ppt.write({ outputType: 'arraybuffer' });
+            const mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+            if (!Zip) return new Blob([data], { type: mimeType });
+            const zip = await Zip.loadAsync(data);
+            const names = Object.keys(zip.files);
+            for (const name of names.filter(n => /^ppt\/charts\/chart\d+\.xml$/.test(n))) {
+                zip.file(name, stripEmptyPowerPointChartPoints(await zip.file(name).async('string')));
+            }
+            for (const name of names.filter(n => /^ppt\/embeddings\/.+\.xlsx$/.test(n))) {
+                const book = await Zip.loadAsync(await zip.file(name).async('arraybuffer'));
+                for (const sheet of Object.keys(book.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))) {
+                    book.file(sheet, stripEmptyWorksheetCells(await book.file(sheet).async('string')));
+                }
+                zip.file(name, await book.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' }));
+            }
+            // Repack without the ZIP's folder entries: files opened through OneDrive/SharePoint can fail with them.
+            const out = new Zip();
+            for (const name of Object.keys(zip.files).filter(n => !zip.files[n].dir)) {
+                out.file(name, await zip.file(name).async('uint8array'), { createFolders: false });
+            }
+            return out.generateAsync({ type: 'blob', mimeType, compression: 'DEFLATE' });
+        }
+
+        function downloadBlob(blob, fileName) {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
         // Places a chart spec on a slide: a combo chart for several types, a plain chart for one.
         function addPowerPointChart(slide, spec, position) {
             const options = { ...spec.options, ...position };
@@ -12072,7 +12121,7 @@ function doPost(e) {
                 });
 
                 const fileName = `H9-Production-Report${english ? '-EN' : ''}_${scope.startDate}${scope.endDate !== scope.startDate ? '_to_' + scope.endDate : ''}.pptx`;
-                await ppt.writeFile({ fileName });
+                downloadBlob(await buildCleanPowerPointBlob(ppt), fileName);
                 Swal.fire({ icon: 'success', title: 'ดาวน์โหลด PowerPoint แล้ว', text: fileName, timer: 3000, showConfirmButton: false });
             } catch (err) {
                 console.error('สร้าง PowerPoint ไม่สำเร็จ:', err);
