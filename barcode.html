@@ -11651,6 +11651,22 @@ function doPost(e) {
             return parts.join(' · ');
         }
 
+        // %EEF is orange so it stands apart from the indigo output bars.
+        const POWERPOINT_EEF_COLOR = '#f97316';
+
+        // Bar colours from light to dark indigo by value: the highest bar is darkest.
+        function powerPointBarShades(values) {
+            const light = [199, 210, 254]; // indigo-200
+            const dark = [49, 46, 129];    // indigo-900
+            const nums = values.map(v => Number(v) || 0);
+            const max = Math.max(0, ...nums);
+            return nums.map(v => {
+                const ratio = max > 0 ? Math.max(0, v) / max : 0;
+                const rgb = light.map((c, i) => Math.round(c + (dark[i] - c) * ratio));
+                return '#' + rgb.map(c => c.toString(16).padStart(2, '0')).join('');
+            });
+        }
+
         // kind: 'output' (bars + target), 'eef' (line only) or 'combined' (bars + target on the
         // left axis, %EEF line on a right axis) so output and efficiency read on one slide.
         // opts: showTarget (default true) and the canvas width/height.
@@ -11662,13 +11678,14 @@ function doPost(e) {
             const isEef = kind === 'eef';
             const combined = kind === 'combined';
             const eefLine = {
-                type: 'line', label: '%EEF', data: trend.eef, borderColor: '#7c3aed',
-                backgroundColor: '#7c3aed', borderWidth: 4, pointRadius: 5, spanGaps: true,
+                type: 'line', label: '%EEF', data: trend.eef, borderColor: POWERPOINT_EEF_COLOR,
+                backgroundColor: POWERPOINT_EEF_COLOR, borderWidth: 4, pointRadius: 7, pointBorderColor: '#ffffff',
+                pointBorderWidth: 2, spanGaps: true,
                 yAxisID: combined ? 'y1' : 'y', order: 0
             };
             const datasets = isEef ? [eefLine] : [{
                 type: 'bar', label: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', data: trend.actual,
-                backgroundColor: '#4f46e5', borderRadius: 4, order: 2
+                backgroundColor: powerPointBarShades(trend.actual), borderRadius: 4, order: 2
             }].concat(showTarget ? [{
                 type: 'line', label: english ? 'Target (PCS)' : 'เป้าหมาย (PCS)', data: trend.target,
                 borderColor: '#ef4444', backgroundColor: '#ef4444', borderWidth: 4,
@@ -11683,13 +11700,17 @@ function doPost(e) {
             };
             if (combined) {
                 scales.y1 = { beginAtZero: true, suggestedMax: 120, position: 'right',
-                    ticks: { font: tickFont, color: '#7c3aed', callback: value => `${value}%` }, grid: { display: false } };
+                    ticks: { font: tickFont, color: POWERPOINT_EEF_COLOR, callback: value => `${value}%` }, grid: { display: false } };
             }
             const chart = new Chart(canvas.getContext('2d'), {
                 type: 'bar', data: { labels: trend.labels, datasets },
                 options: {
                     responsive: false, animation: false, devicePixelRatio: 1,
-                    plugins: { legend: { labels: { font: { family: 'Prompt', size: 22 }, boxWidth: 32, sort: (a, b) => a.datasetIndex - b.datasetIndex } }, tooltip: { enabled: false } },
+                    plugins: { legend: { labels: { font: { family: 'Prompt', size: 22 }, boxWidth: 32, sort: (a, b) => a.datasetIndex - b.datasetIndex,
+                        // Shaded bars have one colour per bar; show a single mid-indigo swatch for them.
+                        generateLabels: chart => Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item =>
+                            Array.isArray(chart.data.datasets[item.datasetIndex].backgroundColor)
+                                ? { ...item, fillStyle: '#4338ca', strokeStyle: '#4338ca' } : item) } }, tooltip: { enabled: false } },
                     layout: { padding: { top: 10, right: 20, bottom: 5, left: 10 } },
                     scales
                 }
