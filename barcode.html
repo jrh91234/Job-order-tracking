@@ -11694,7 +11694,7 @@ function doPost(e) {
                     type: 'line',
                     data: [{ name: '%EEF', labels, values: trend.eef.map(v => v === null || v === undefined ? null : Math.round(Number(v))) }],
                     options: { chartColors: [hex(POWERPOINT_EEF_COLOR)], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 8,
-                        lineDataSymbolLineColor: 'FFFFFF', lineDataSymbolLineSize: 1.5, secondaryValAxis: true, secondaryCatAxis: true }
+                        lineDataSymbolLineColor: 'FFFFFF', secondaryValAxis: true, secondaryCatAxis: true }
                 });
             }
             const pcsAxis = { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font,
@@ -11705,6 +11705,9 @@ function doPost(e) {
                 displayBlanksAs: 'gap'
             };
             if (combined) {
+                // Marker outline width goes on the chart, not the series: pptxgenjs converts it to EMU only there,
+                // and a series-level 1.5 was written as w="1.5", which PowerPoint rejects (it asked to repair the deck).
+                options.lineDataSymbolLineSize = 1.5;
                 options.valAxes = [pcsAxis, { valAxisMinVal: 0, valAxisMaxVal: 120, valAxisMajorUnit: 20, valAxisLabelFormatCode: '0"%"',
                     valAxisLabelFontSize: 10, valAxisLabelFontFace: font, valAxisLabelColor: hex(POWERPOINT_EEF_COLOR), valGridLine: { style: 'none' } }];
                 options.catAxes = [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }];
@@ -11718,7 +11721,10 @@ function doPost(e) {
         // PowerPoint reads that as a broken chart and asks to repair the file, so drop those points:
         // a missing point is a gap, which is what displayBlanksAs 'gap' draws.
         function stripEmptyPowerPointChartPoints(xml) {
-            return String(xml).replace(/<c:pt idx="\d+">\s*<c:v>\s*<\/c:v>\s*<\/c:pt>/g, '');
+            return String(xml).replace(/<c:pt idx="\d+">\s*<c:v>\s*<\/c:v>\s*<\/c:pt>/g, '')
+                // Line widths must be whole EMU; a fractional one (points passed through unconverted) makes
+                // PowerPoint ask to repair the file. Read it as points: 1pt = 12700 EMU.
+                .replace(/<a:ln w="(\d*\.\d+)"/g, (_, pt) => `<a:ln w="${Math.round(Number(pt) * 12700)}"`);
         }
 
         // Same for the chart's embedded workbook (opened by "Edit Data"): an empty <v></v> cell.
