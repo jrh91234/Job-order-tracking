@@ -98,4 +98,6 @@ assert.equal(context.stripEmptyPowerPointChartPoints(chartXml),
     '<c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>70</c:v></c:pt></c:numCache>');
 assert.equal(context.stripEmptyWorksheetCells('<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c><c r="C3"><v></v></c></row>'),
     '<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c></row>');
+assert.equal(context.setPowerPointThaiFont('<a:majorFont><a:latin typeface="Sarabun"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Thai" typeface="Angsana New"/></a:majorFont>'),
+    '<a:majorFont><a:latin typeface="Sarabun"/><a:ea typeface=""/><a:cs typeface="Leelawadee UI"/><a:font script="Thai" typeface="Leelawadee UI"/></a:majorFont>', 'Thai text gets a font Windows has');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
