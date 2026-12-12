@@ -63,4 +63,18 @@ assert.equal(context.powerPointTrendTakeaway(trend, 'eef', true, 85), 'Average 7
 assert.equal(context.powerPointTrendTakeaway(trend, 'combined', true, 85), 'Total 45 pcs · peak b (30) · 1/2 periods met target · average %EEF 75%');
 assert.equal(context.powerPointTrendTakeaway({ ...trend, eef: [null, null, null] }, 'combined', true, 85), 'Total 45 pcs · peak b (30) · 1/2 periods met target');
 assert.equal(context.powerPointTrendTakeaway(trend, 'combined', true, 85, { showTarget: false }), 'Total 45 pcs · peak b (30) · average %EEF 75%', 'no target line, no met-target count');
+const grouped = context.buildPowerPointInsights({ english: true, eff: 90,
+    models: [{ model: 'A1', qty: 10, hours: 1 }, { model: 'A2', qty: 30, hours: 1 }],
+    groups: Array.from({ length: 9 }, (_, i) => ({ group: `G${i}`, qty: (i + 1) * 10, hours: 2 })).concat([{ group: 'Empty', qty: 0, hours: 0 }]) });
+assert.equal(grouped.mix.kind, 'group');
+assert.equal(grouped.mix.items.length, 9, 'groups with no output are dropped');
+assert.equal(grouped.mix.listed[0].label, 'G8');
+assert.equal(grouped.mix.listed.length, 7);
+assert.equal(grouped.mix.others.label, 'Others (2 groups)');
+assert.equal(grouped.mix.others.qty, 30);
+assert.equal(grouped.mix.listed[0].speed, 45);
+assert.match(grouped.takeaways.models, /^The top 3 groups make up 53% of output$/);
+assert.equal(r.mix.kind, 'model', 'no Group sheet falls back to models');
+assert.equal(r.mix.listed[0].label, 'M8');
+assert.match(r.takeaways.models, /top 3 models/);
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');

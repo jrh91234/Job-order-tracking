@@ -1350,4 +1350,12 @@ window.I18N_DICT = {
     "สัดส่วนตามรุ่น": ["Model mix", "型号占比"],
     "เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว": ["target for completed hours", "目标，仅计已完成的小时"],
     "แนวโน้มยอดผลิตและประสิทธิภาพคู่กับสัดส่วนรุ่น และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน": ["output and efficiency trend with the model mix, and points to follow up, without using the section list above", "产量与效率趋势及型号占比、待跟进事项，不使用上方的章节列表"],
+    "กรุ๊ปตามชีต Group ชุดเดียวกับหน้าจอ": ["Groups follow the Group sheet, as on the dashboard", "分组依据 Group 表，与页面一致"],
+    "กรุ๊ปหลัก": ["Main group", "主要分组"],
+    "จำนวนชั่วโมงที่กรุ๊ปนั้นมีการสแกน": ["hours in which the group was scanned", "该分组有扫描的小时数"],
+    "ยอดผลิต ประสิทธิภาพ และสัดส่วนกรุ๊ป": ["Output, efficiency and group mix", "产量、效率与分组占比"],
+    "ยอดผลิตและสัดส่วนกรุ๊ป": ["Output and group mix", "产量与分组占比"],
+    "สัดส่วนตามกรุ๊ป": ["Model group mix", "按分组占比"],
+    "อันดับแรก": ["top", "前"],
+    "แรกคิดเป็น": ["top ... make up", "前几项占"],
 };

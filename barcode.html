@@ -11526,6 +11526,29 @@ function doPost(e) {
                 modelSlices.push({ label: t(`อื่น ๆ (${models.length - topCount} รุ่น)`, `Others (${models.length - topCount} models)`), qty: rest, share: modelTotal > 0 ? rest / modelTotal * 100 : 0 });
             }
 
+            // Output mix for the trend slide: by model group when the Group sheet is loaded, else by model.
+            const mixKind = input.groups && input.groups.length ? 'group' : 'model';
+            const mixNoun = mixKind === 'group' ? t('กรุ๊ป', 'groups') : t('รุ่น', 'models');
+            const mixItems = (mixKind === 'group'
+                ? input.groups.map(g => ({ label: g.group, qty: Number(g.qty) || 0, hours: Number(g.hours) || 0 }))
+                : models.map(m => ({ label: m.model, qty: m.qty, hours: m.hours })))
+                .filter(i => i.qty > 0)
+                .sort((a, b) => b.qty - a.qty);
+            const mixTotal = mixItems.reduce((s, i) => s + i.qty, 0);
+            mixItems.forEach(i => {
+                i.share = mixTotal > 0 ? i.qty / mixTotal * 100 : 0;
+                i.speed = i.hours > 0 ? i.qty / i.hours : 0;
+            });
+            const mixListed = mixItems.slice(0, topCount);
+            const mixRest = mixItems.slice(topCount);
+            const mixOthers = mixRest.length ? {
+                label: t(`อื่น ๆ (${mixRest.length} ${mixNoun})`, `Others (${mixRest.length} ${mixNoun})`),
+                qty: mixRest.reduce((s, i) => s + i.qty, 0),
+                share: mixTotal > 0 ? mixRest.reduce((s, i) => s + i.qty, 0) / mixTotal * 100 : 0
+            } : null;
+            const mixTop3 = mixItems.slice(0, 3).reduce((s, i) => s + i.share, 0);
+            const mix = { kind: mixKind, items: mixItems, listed: mixListed, others: mixOthers, total: mixTotal, top3: mixTop3 };
+
             // Lowest completed hour with a target and output, the same hours the dashboard Eff% counts;
             // an hour still running, or one nobody worked, would look unfairly low.
             const hours = input.hours || { labels: [], actual: [], target: [], completed: [] };
@@ -11583,15 +11606,15 @@ function doPost(e) {
                 lines: bestLine && worstLine
                     ? t(`${bestLine.name} นำด้วย Eff ${pct(bestLine.eff)} · ${worstLine.name} ต่ำสุดที่ ${pct(worstLine.eff)} ห่างกัน ${Math.round(bestLine.eff - worstLine.eff)} จุด`, `${bestLine.name} leads at ${pct(bestLine.eff)} Eff · ${worstLine.name} is lowest at ${pct(worstLine.eff)}, a ${Math.round(bestLine.eff - worstLine.eff)} pt gap`)
                     : lines.length ? t(`${lines[0].name} ผลิตมากที่สุด ${fmt(lines[0].qty)} ชิ้น (${lines[0].share.toFixed(0)}%)`, `${lines[0].name} produced the most: ${fmt(lines[0].qty)} pcs (${lines[0].share.toFixed(0)}%)`) : '',
-                models: models.length
-                    ? t(`${Math.min(3, models.length)} รุ่นแรกคิดเป็น ${models.slice(0, 3).reduce((s, m) => s + m.share, 0).toFixed(0)}% ของยอดทั้งหมด`, `The top ${Math.min(3, models.length)} models make up ${models.slice(0, 3).reduce((s, m) => s + m.share, 0).toFixed(0)}% of output`)
+                models: mixItems.length
+                    ? t(`${Math.min(3, mixItems.length)} ${mixNoun}แรกคิดเป็น ${mixTop3.toFixed(0)}% ของยอดทั้งหมด`, `The top ${Math.min(3, mixItems.length)} ${mixNoun} make up ${mixTop3.toFixed(0)}% of output`)
                     : '',
                 pareto: vitalFew.length
                     ? t(`${vitalFew.length} สาเหตุแรก (${vitalFew.map(g => g.label).join(', ')}) คิดเป็น ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% ของเวลาที่เสีย`, `The top ${vitalFew.length} cause${vitalFew.length > 1 ? 's' : ''} (${vitalFew.map(g => g.label).join(', ')}) account for ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% of lost time`)
                     : ''
             };
 
-            return { target, lines, showLines, bestLine, worstLine, linesBelow, models, modelSlices, worstHour, bestHour,
+            return { target, lines, showLines, bestLine, worstLine, linesBelow, models, modelSlices, mix, worstHour, bestHour,
                 pareto, totalLost, downtimeEvents, summary, followUps, takeaways };
         }
 
@@ -11723,6 +11746,20 @@ function doPost(e) {
                 m.qty += (s.qty || 1);
                 m.hours.add(`${s.prodDate}_${s.hour}`);
             });
+            // Same model → group mapping as the dashboard's group summary (Group sheet).
+            const hasGroupSheet = Object.keys(groupByModel).length > 0 || Object.keys(groupByBarcode).length > 0;
+            const groupStats = {};
+            if (hasGroupSheet) {
+                filteredScans.forEach(s => {
+                    if (String(s.status).toUpperCase() !== 'OK') return;
+                    const name = getScanGroup(s);
+                    const g = groupStats[name] || (groupStats[name] = { qty: 0, hours: new Set() });
+                    g.qty += (s.qty || 1);
+                    g.hours.add(`${s.prodDate}_${s.hour}`);
+                });
+            }
+            const groupColors = {};
+            Object.keys(groupStats).forEach(name => { groupColors[name] = getGroupColor(name); });
             let downtime = { byCategory: [], totalLostMin: 0 };
             try {
                 downtime = computeIncidentDowntime(scope.startDate, scope.endDate, scope.lineValue, scope.shiftValue);
@@ -11737,6 +11774,7 @@ function doPost(e) {
                 totalActual: Object.values(modelStats).reduce((sum, m) => sum + m.qty, 0),
                 lines: lastHourlySummary ? lastHourlySummary.byLine : [],
                 models: Object.entries(modelStats).map(([model, m]) => ({ model, qty: m.qty, hours: m.hours.size })),
+                groups: Object.entries(groupStats).map(([group, g]) => ({ group, qty: g.qty, hours: g.hours.size })),
                 hours: trends.hour ? { labels: trends.hour.labels, actual: trends.hour.actual, target: trends.hour.target,
                     completed: lastHourlySummary && lastHourlySummary.completed ? lastHourlySummary.completed.slice() : [] } : null,
                 downtime
@@ -11960,62 +11998,69 @@ function doPost(e) {
                 const periodKind = periodHasEef ? 'combined' : 'output';
                 const noTarget = { showTarget: false };
                 const periodChunks = splitPowerPointTrend(trends.period);
-                const periodTitle = `${periodHasEef ? text('ยอดผลิต ประสิทธิภาพ และสัดส่วนรุ่น', 'Output, efficiency and model mix') : text('ยอดผลิตและสัดส่วนรุ่น', 'Output and model mix')} ${periodNames[period]}`;
+                const mixByGroup = insights.mix.kind === 'group';
+                const periodTitle = `${periodHasEef
+                    ? (mixByGroup ? text('ยอดผลิต ประสิทธิภาพ และสัดส่วนกรุ๊ป', 'Output, efficiency and group mix') : text('ยอดผลิต ประสิทธิภาพ และสัดส่วนรุ่น', 'Output, efficiency and model mix'))
+                    : (mixByGroup ? text('ยอดผลิตและสัดส่วนกรุ๊ป', 'Output and group mix') : text('ยอดผลิตและสัดส่วนรุ่น', 'Output and model mix'))} ${periodNames[period]}`;
                 const periodNote = text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Daily views over 31 days show only dates with scans.')
                     + (periodHasEef ? text(' · %EEF (แกนขวา) = ยอดจริง ÷ เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว', ' · %EEF (right axis) = actual / target for completed hours') : '');
                 const palette = ['#4338ca', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#94a3b8'];
                 periodChunks.forEach((chunk, index) => {
                     const page = addPage(`${periodTitle}${periodChunks.length > 1 ? ` (${index + 1}/${periodChunks.length})` : ''}`);
                     const trendTakeaway = powerPointTrendTakeaway(chunk, periodKind, english, target, noTarget);
-                    if (index > 0 || !insights.models.length) {
+                    if (index > 0 || !insights.mix.items.length) {
                         page.addImage({ data: powerPointChartImage(chunk, periodKind, english, noTarget), x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
                         addTakeaway(page, trendTakeaway);
                         addFootnote(page, periodNote);
                         return;
                     }
-                    // Left: trend chart. Right: model doughnut with the top models listed under it.
+                    // Left: trend chart. Right: doughnut by model group (or model) with the top items listed under it.
                     page.addImage({ data: powerPointChartImage(chunk, periodKind, english, { showTarget: false, width: 1150, height: 720 }), x: 0.4, y: 1.25, w: 7.3, h: 4.57 });
-                    const slices = insights.modelSlices;
+                    const mix = insights.mix;
+                    const byGroup = mix.kind === 'group';
+                    // Groups keep their dashboard colours; "Others" is always grey.
+                    const colorOf = (item, i) => byGroup ? (groupColors[item.label] || palette[i % palette.length]) : palette[i % palette.length];
+                    const sliceItems = mix.listed.map((item, i) => ({ label: item.label, qty: item.qty, color: colorOf(item, i) }))
+                        .concat(mix.others ? [{ label: mix.others.label, qty: mix.others.qty, color: '#94a3b8' }] : []);
                     const doughnut = powerPointRenderChart({
                         type: 'doughnut',
-                        data: { labels: slices.map(sl => sl.label), datasets: [{ data: slices.map(sl => sl.qty), backgroundColor: slices.map((_, i) => palette[i % palette.length]), borderColor: '#ffffff', borderWidth: 3 }] },
+                        data: { labels: sliceItems.map(sl => sl.label), datasets: [{ data: sliceItems.map(sl => sl.qty), backgroundColor: sliceItems.map(sl => sl.color), borderColor: '#ffffff', borderWidth: 3 }] },
                         options: { cutout: '60%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, layout: { padding: 6 } }
                     }, 600, 600);
                     page.addImage({ data: doughnut, x: 7.95, y: 1.25, w: 2.0, h: 2.0 });
-                    const totalPcs = insights.models.reduce((sum, m) => sum + m.qty, 0);
-                    page.addText([{ text: fmt(totalPcs), options: { fontSize: 14, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 9, color: C.sub } }],
+                    page.addText([{ text: fmt(mix.total), options: { fontSize: 14, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 9, color: C.sub } }],
                         { x: 8.35, y: 1.95, w: 1.2, h: 0.6, align: 'center', margin: 0, valign: 'middle', fit: 'shrink' });
-                    const top3 = insights.models.slice(0, 3).reduce((sum, m) => sum + m.share, 0);
+                    const noun = byGroup ? text('กรุ๊ป', 'groups') : text('รุ่น', 'models');
                     page.addText([
-                        { text: text('สัดส่วนตามรุ่น', 'Model mix'), options: { fontSize: 15, bold: true, color: C.text, breakLine: true } },
-                        { text: `${insights.models.length} ${text('รุ่น', 'models')}`, options: { fontSize: 12, color: C.sub, breakLine: true } },
-                        { text: `${text('3 รุ่นแรก', 'Top 3')} = ${top3.toFixed(0)}%`, options: { fontSize: 12, color: C.sub, breakLine: true } },
-                        { text: `${text('รุ่นหลัก', 'Main')}: ${insights.models[0].model} (${insights.models[0].share.toFixed(1)}%)`, options: { fontSize: 12, color: C.sub } }
+                        { text: byGroup ? text('สัดส่วนตามกรุ๊ป', 'Model group mix') : text('สัดส่วนตามรุ่น', 'Model mix'), options: { fontSize: 15, bold: true, color: C.text, breakLine: true } },
+                        { text: `${mix.items.length} ${noun}${byGroup ? ` · ${insights.models.length} ${text('รุ่น', 'models')}` : ''}`, options: { fontSize: 12, color: C.sub, breakLine: true } },
+                        { text: `${text('3 อันดับแรก', 'Top 3')} = ${mix.top3.toFixed(0)}%`, options: { fontSize: 12, color: C.sub, breakLine: true } },
+                        { text: `${byGroup ? text('กรุ๊ปหลัก', 'Main group') : text('รุ่นหลัก', 'Main')}: ${mix.items[0].label} (${mix.items[0].share.toFixed(1)}%)`, options: { fontSize: 12, color: C.sub } }
                     ], { x: 10.1, y: 1.4, w: 2.65, h: 1.7, margin: 0, valign: 'middle', fit: 'shrink' });
-                    const rows = [tableHeader(['', text('รุ่น', 'Model'), text('ยอด', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr'])];
+                    const rows = [tableHeader(['', byGroup ? text('กรุ๊ป', 'Group') : text('รุ่น', 'Model'), text('ยอด', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr'])];
                     rows[0][1].options.align = 'left';
-                    const listed = insights.models.slice(0, slices.length > 7 ? 7 : slices.length);
-                    listed.forEach((m, i) => rows.push([
-                        { text: '', options: { fill: { color: palette[i].slice(1) } } },
-                        { text: m.model, options: { bold: true } },
-                        { text: fmt(m.qty), options: { align: 'right' } },
-                        { text: `${m.share.toFixed(1)}%`, options: { align: 'right' } },
-                        { text: fmt(m.speed), options: { align: 'right' } }
+                    mix.listed.forEach((item, i) => rows.push([
+                        { text: '', options: { fill: { color: colorOf(item, i).slice(1) } } },
+                        { text: item.label, options: { bold: true } },
+                        { text: fmt(item.qty), options: { align: 'right' } },
+                        { text: `${item.share.toFixed(1)}%`, options: { align: 'right' } },
+                        { text: fmt(item.speed), options: { align: 'right' } }
                     ]));
-                    if (slices.length > listed.length) {
-                        const other = slices[slices.length - 1];
+                    if (mix.others) {
                         rows.push([
-                            { text: '', options: { fill: { color: palette[7].slice(1) } } },
-                            { text: other.label, options: { color: C.sub } },
-                            { text: fmt(other.qty), options: { align: 'right', color: C.sub } },
-                            { text: `${other.share.toFixed(1)}%`, options: { align: 'right', color: C.sub } },
+                            { text: '', options: { fill: { color: '94A3B8' } } },
+                            { text: mix.others.label, options: { color: C.sub } },
+                            { text: fmt(mix.others.qty), options: { align: 'right', color: C.sub } },
+                            { text: `${mix.others.share.toFixed(1)}%`, options: { align: 'right', color: C.sub } },
                             { text: '', options: {} }
                         ]);
                     }
                     page.addTable(rows, { x: 7.95, y: 3.35, w: 4.8, colW: [0.22, 2.08, 0.95, 0.8, 0.75], fontSize: 10, color: C.text,
                         border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.27, autoPage: false });
                     addTakeaway(page, [trendTakeaway, insights.takeaways.models].filter(Boolean).join(' · '));
-                    addFootnote(page, `${periodNote} · ${text('PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน', 'PCS/hr = output ÷ hours in which the model was scanned')}`);
+                    addFootnote(page, `${periodNote} · ${insights.mix.kind === 'group'
+                        ? text('กรุ๊ปตามชีต Group ชุดเดียวกับหน้าจอ · PCS/hr = ยอด ÷ จำนวนชั่วโมงที่กรุ๊ปนั้นมีการสแกน', 'Groups follow the Group sheet, as on the dashboard · PCS/hr = output ÷ hours in which the group was scanned')
+                        : text('PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน', 'PCS/hr = output ÷ hours in which the model was scanned')}`);
                 });
                 if (trends.hour && trends.hour.labels.length) {
                     addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
