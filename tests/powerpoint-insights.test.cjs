@@ -4,7 +4,7 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('barcode.html', 'utf8');
 const start = html.indexOf('        function buildPowerPointInsights(');
-const end = html.indexOf('        function powerPointChartImage(', start);
+const end = html.indexOf('        // kind: \'output\' (bars + target)', start);
 assert.ok(start >= 0 && end > start, 'PowerPoint insight helpers exist');
 const context = {};
 vm.createContext(context);
@@ -77,4 +77,9 @@ assert.match(grouped.takeaways.models, /^The top 3 groups make up 53% of output$
 assert.equal(r.mix.kind, 'model', 'no Group sheet falls back to models');
 assert.equal(r.mix.listed[0].label, 'M8');
 assert.match(r.takeaways.models, /top 3 models/);
+const shades = context.powerPointBarShades([0, 50, 100, null]);
+assert.equal(shades[2], '#312e81', 'highest bar is darkest');
+assert.equal(shades[0], '#c7d2fe', 'zero is lightest');
+assert.equal(shades[3], '#c7d2fe', 'missing value counts as zero');
+assert.equal(context.powerPointBarShades([0, 0])[0], '#c7d2fe', 'all-zero does not divide by zero');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
