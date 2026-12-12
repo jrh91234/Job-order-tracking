@@ -1344,4 +1344,10 @@ window.I18N_DICT = {
     "เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว ช่วงที่ไม่มีค่าไม่แสดงจุด": ["target for completed hours; periods without a value have no point", "目标，仅计已完成的小时；无数值的时段不显示点"],
     "แกนขวา": ["right axis", "右轴"],
     "แนวโน้มยอดผลิตและประสิทธิภาพ": ["Output and efficiency trend", "产量与效率趋势"],
+    "ยอดผลิต ประสิทธิภาพ และสัดส่วนรุ่น": ["Output, efficiency and model mix", "产量、效率与型号占比"],
+    "ยอดผลิตและสัดส่วนรุ่น": ["Output and model mix", "产量与型号占比"],
+    "รุ่นแรก": ["top models", "个主要型号"],
+    "สัดส่วนตามรุ่น": ["Model mix", "型号占比"],
+    "เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว": ["target for completed hours", "目标，仅计已完成的小时"],
+    "แนวโน้มยอดผลิตและประสิทธิภาพคู่กับสัดส่วนรุ่น และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน": ["output and efficiency trend with the model mix, and points to follow up, without using the section list above", "产量与效率趋势及型号占比、待跟进事项，不使用上方的章节列表"],
 };

@@ -62,4 +62,5 @@ assert.equal(context.powerPointTrendTakeaway(trend, 'output', true, 85), 'Total 
 assert.equal(context.powerPointTrendTakeaway(trend, 'eef', true, 85), 'Average 75% · 1/2 periods at or above 85% · lowest a (50%)');
 assert.equal(context.powerPointTrendTakeaway(trend, 'combined', true, 85), 'Total 45 pcs · peak b (30) · 1/2 periods met target · average %EEF 75%');
 assert.equal(context.powerPointTrendTakeaway({ ...trend, eef: [null, null, null] }, 'combined', true, 85), 'Total 45 pcs · peak b (30) · 1/2 periods met target');
+assert.equal(context.powerPointTrendTakeaway(trend, 'combined', true, 85, { showTarget: false }), 'Total 45 pcs · peak b (30) · average %EEF 75%', 'no target line, no met-target count');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
