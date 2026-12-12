@@ -107,4 +107,49 @@ assert.equal(combo.options.lineDataSymbolLineSize, 1.5, 'marker outline set on t
 assert.ok(combo.types.every(t => t.options.lineDataSymbolLineSize === undefined), 'no series-level marker outline width');
 assert.equal(context.renumberPowerPointShapeIds('<p:cNvPr id="1" name="a"/><p:cNvPr id="25" name="b"/><p:cNvPr id="7" name="c"/><p:cNvPr id="25" name="d"/>'),
     '<p:cNvPr id="1" name="a"/><p:cNvPr id="2" name="b"/><p:cNvPr id="3" name="c"/><p:cNvPr id="4" name="d"/>', 'shape ids on a slide are unique');
+// Average manpower per period: days without manpower are skipped, output per man-hour only counts staffed lines.
+const mpRows = [
+    { date: '2026-10-01', totalPeople: 20, headcount: 16, qty: 1600, manHours: 160 },
+    { date: '2026-10-01', totalPeople: 10, headcount: 8, qty: 800, manHours: 80 },
+    { date: '2026-10-02', totalPeople: 24, headcount: 20, qty: 2000, manHours: 200 },
+    { date: '2026-10-03', totalPeople: 0, headcount: 0, qty: 500, manHours: 0 },
+    { date: '2026-11-05', totalPeople: 12, headcount: 10, qty: 600, manHours: 100 }
+];
+const mp = context.summarizePowerPointManpower(mpRows, ['Oct', 'Nov', 'Dec'], d => ({ '10': 'Oct', '11': 'Nov', '12': 'Dec' })[d.slice(5, 7)]);
+assert.equal(mp.hasData, true);
+assert.equal(mp.items[0].days, 2, 'a day with nobody entered is not counted');
+assert.equal(mp.items[0].avgPeople, 27);
+assert.equal(mp.items[0].avgAssemblers, 22);
+assert.equal(mp.items[0].avgSupport, 5);
+assert.equal(mp.items[0].perManHour, 10, 'unstaffed output left out of PCS/man-hour');
+assert.equal(mp.items[1].avgPeople, 12);
+assert.equal(mp.items[2].avgPeople, null, 'month without manpower');
+assert.equal(mp.overall, (27 * 2 + 12) / 3);
+assert.equal(context.summarizePowerPointManpower([], ['Oct'], () => 'Oct').hasData, false);
+const mpSpec = context.powerPointManpowerChartSpec(mp.items, true);
+assert.deepEqual(Array.from(mpSpec.types, t => t.type), ['bar', 'line']);
+assert.deepEqual(Array.from(mpSpec.types[1].data[0].values), [10, 6, null]);
+assert.equal(mpSpec.options.valAxes.length, 2);
+assert.equal(mpSpec.options.catAxes.length, 2);
+assert.ok(mpSpec.types.every(t => t.options.lineDataSymbolLineSize === undefined));
+// Changeover trend: average minutes per line per period, first vs latest period with changeovers.
+const coEvents = [
+    { line: '2', prodDate: '2026-10-01', lostMin: 40, timed: true },
+    { line: '2', prodDate: '2026-10-02', lostMin: 20, timed: true },
+    { line: '2', prodDate: '2026-12-01', lostMin: 15, timed: true },
+    { line: '10', prodDate: '2026-11-03', lostMin: 12, timed: true },
+    { line: '2', prodDate: '2026-11-04', lostMin: 999, timed: false },
+    { line: '1', prodDate: '2026-10-05', lostMin: 10, timed: true },
+    { line: '1', prodDate: '2026-11-05', lostMin: 14, timed: true }
+];
+const co = context.summarizePowerPointChangeovers(coEvents, ['Oct', 'Nov', 'Dec'], d => ({ '10': 'Oct', '11': 'Nov', '12': 'Dec' })[d.slice(5, 7)], line => line === '2' ? 25 : 0);
+assert.deepEqual(Array.from(co.lines, l => l.line), ['1', '2', '10'], 'lines sorted numerically');
+const l2 = co.lines[1];
+assert.deepEqual(Array.from(l2.items, i => i.avgMin), [30, null, 15], 'untimed changeovers are left out');
+assert.equal(l2.count, 3);
+assert.equal(l2.change, -50, 'Line 2 went from 30 to 15 min: 50% faster');
+assert.equal(l2.standard, 25);
+assert.equal(co.lines[0].change, 40, 'Line 1 slower');
+assert.equal(co.lines[2].change, null, 'one period only: no trend');
+assert.equal(context.summarizePowerPointChangeovers([], ['Oct'], () => 'Oct').hasData, false);
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');

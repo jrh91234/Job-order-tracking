@@ -1165,7 +1165,7 @@
                 กดปุ่มด้านล่างแล้วไฟล์จะถูกดาวน์โหลดลงเครื่องให้อัตโนมัติ
                 ครั้งแรกอาจใช้เวลาสักครู่เพราะระบบต้องโหลดตัวสร้างเอกสารก่อน ครั้งถัดไปจะเร็วขึ้น ·
                 ไฟล์ Excel ใช้หัวข้อชุดเดียวกับ PDF แยกหัวข้อละ 1 ชีต (กราฟจะส่งออกเป็นตัวเลขแทนรูป) ·
-                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, Pareto Downtime, แนวโน้มยอดผลิตและประสิทธิภาพคู่กับสัดส่วนรุ่น และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
+                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, Pareto Downtime, แนวโน้มยอดผลิตและประสิทธิภาพคู่กับสัดส่วนรุ่น, กำลังคนเฉลี่ย, แนวโน้มเวลาเปลี่ยนรุ่นแต่ละไลน์ และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
             </div>
             </div>
 
@@ -11717,6 +11717,119 @@ function doPost(e) {
             return { types, options };
         }
 
+        // Average manpower in each trend period (month, quarter...). rows: computeManpowerRows output for the
+        // dates in range; labelOf(date) names the trend period a date falls in. A day counts only when
+        // manpower was entered for it, so days with nobody recorded do not pull the average down.
+        function summarizePowerPointManpower(rows, labels, labelOf) {
+            const byDay = new Map();
+            (rows || []).forEach(r => {
+                const day = byDay.get(r.date) || { people: 0, assemblers: 0, qty: 0, manHours: 0 };
+                day.people += Number(r.totalPeople) || 0;
+                day.assemblers += Number(r.headcount) || 0;
+                // Output per man-hour only counts lines that have manpower, or it would be inflated.
+                if ((Number(r.manHours) || 0) > 0) {
+                    day.qty += Number(r.qty) || 0;
+                    day.manHours += Number(r.manHours);
+                }
+                byDay.set(r.date, day);
+            });
+            const buckets = new Map(labels.map(label => [label, { days: 0, people: 0, assemblers: 0, qty: 0, manHours: 0 }]));
+            byDay.forEach((day, date) => {
+                const bucket = day.people > 0 ? buckets.get(labelOf(date)) : null;
+                if (!bucket) return;
+                bucket.days += 1;
+                bucket.people += day.people;
+                bucket.assemblers += day.assemblers;
+                bucket.qty += day.qty;
+                bucket.manHours += day.manHours;
+            });
+            const items = labels.map(label => {
+                const b = buckets.get(label);
+                const avgPeople = b.days ? b.people / b.days : null;
+                const avgAssemblers = b.days ? b.assemblers / b.days : null;
+                return { label, days: b.days, avgPeople, avgAssemblers,
+                    avgSupport: avgPeople === null ? null : avgPeople - avgAssemblers,
+                    perManHour: b.manHours > 0 ? b.qty / b.manHours : null };
+            });
+            const filled = items.filter(i => i.days > 0);
+            const totalDays = filled.reduce((sum, i) => sum + i.days, 0);
+            const overall = totalDays ? filled.reduce((sum, i) => sum + i.avgPeople * i.days, 0) / totalDays : null;
+            return { items, hasData: filled.length > 0, overall };
+        }
+
+        // Changeover trend per line: average minutes per changeover in each trend period, and how the
+        // last period with changeovers compares with the first (negative change = faster = improving).
+        function summarizePowerPointChangeovers(events, labels, labelOf, standardOf) {
+            const lineName = line => line === '-' || !line ? '-' : line;
+            const byLine = new Map();
+            (events || []).forEach(e => {
+                if (!e || e.timed === false || !Number.isFinite(Number(e.lostMin))) return;
+                const label = labelOf(e.prodDate);
+                if (!labels.includes(label)) return;
+                const line = lineName(e.line);
+                if (!byLine.has(line)) byLine.set(line, new Map(labels.map(l => [l, { count: 0, total: 0 }])));
+                const bucket = byLine.get(line).get(label);
+                bucket.count += 1;
+                bucket.total += Number(e.lostMin);
+            });
+            const lines = Array.from(byLine.keys())
+                .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }))
+                .map(line => {
+                    const items = labels.map(label => {
+                        const b = byLine.get(line).get(label);
+                        return { label, count: b.count, avgMin: b.count ? b.total / b.count : null };
+                    });
+                    const filled = items.filter(i => i.count > 0);
+                    const first = filled[0] || null;
+                    const last = filled.length > 1 ? filled[filled.length - 1] : null;
+                    const total = filled.reduce((sum, i) => sum + i.count, 0);
+                    const avgMin = total ? filled.reduce((sum, i) => sum + i.avgMin * i.count, 0) / total : null;
+                    const change = first && last && first.avgMin > 0 ? (last.avgMin - first.avgMin) / first.avgMin * 100 : null;
+                    const standard = standardOf ? Number(standardOf(line)) || 0 : 0;
+                    return { line, items, count: total, avgMin, first, last, change, standard };
+                });
+            return { lines, hasData: lines.length > 0 };
+        }
+
+        // Native chart for the manpower slide: average people per day (bars, light → dark by value)
+        // and output per man-hour (line, right axis).
+        function powerPointManpowerChartSpec(items, english) {
+            const font = 'Sarabun';
+            const labels = items.map(i => i.label);
+            const people = items.map(i => i.avgPeople === null ? 0 : Math.round(i.avgPeople * 10) / 10);
+            const hasRate = items.some(i => i.perManHour !== null);
+            const types = [{
+                type: 'bar',
+                data: [{ name: english ? 'Avg people / day' : 'คนเฉลี่ย/วัน', labels, values: people }],
+                options: { chartColors: powerPointBarShades(people).map(c => c.replace('#', '').toUpperCase()), barGapWidthPct: 45,
+                    showValue: true, dataLabelPosition: 'outEnd', dataLabelFormatCode: '#,##0.0', dataLabelFontSize: 10,
+                    dataLabelFontFace: font, dataLabelColor: '1E293B' }
+            }];
+            const pcsAxis = { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font,
+                valAxisLabelColor: '475569', valGridLine: { color: 'E2E8F0', size: 0.5 } };
+            const options = {
+                barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: font, legendColor: '334155',
+                catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569', catGridLine: { style: 'none' },
+                displayBlanksAs: 'gap'
+            };
+            if (hasRate) {
+                types.push({
+                    type: 'line',
+                    data: [{ name: english ? 'PCS / man-hour' : 'PCS/คน/ชม.', labels,
+                        values: items.map(i => i.perManHour === null ? null : Math.round(i.perManHour * 10) / 10) }],
+                    options: { chartColors: [POWERPOINT_EEF_COLOR.replace('#', '').toUpperCase()], lineSize: 3, lineDataSymbol: 'circle',
+                        lineDataSymbolSize: 8, lineDataSymbolLineColor: 'FFFFFF', secondaryValAxis: true, secondaryCatAxis: true }
+                });
+                options.lineDataSymbolLineSize = 1.5;
+                options.valAxes = [pcsAxis, { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0.0', valAxisLabelFontSize: 10,
+                    valAxisLabelFontFace: font, valAxisLabelColor: POWERPOINT_EEF_COLOR.replace('#', '').toUpperCase(), valGridLine: { style: 'none' } }];
+                options.catAxes = [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }];
+            } else {
+                Object.assign(options, pcsAxis);
+            }
+            return { types, options };
+        }
+
         // pptxgenjs writes a missing value (e.g. a period with no %EEF) as an empty point, <c:v></c:v>.
         // PowerPoint reads that as a broken chart and asks to repair the file, so drop those points:
         // a missing point is a gap, which is what displayBlanksAs 'gap' draws.
@@ -11829,6 +11942,23 @@ function doPost(e) {
             if (!trends.period || !trends.period.labels.length) {
                 return Swal.fire({ icon: 'warning', title: 'ไม่มีข้อมูลแนวโน้มให้ส่งออก', text: 'กรุณาเลือกช่วงวันที่ที่มียอดสแกน OK ก่อนสร้าง PowerPoint' });
             }
+            // Manpower by trend period, read now (before any await) so it matches the screen.
+            const manpowerRows = [];
+            eachDateInRange(scope.startDate, scope.endDate).forEach(date => {
+                computeManpowerRows(date, scope.shiftValue).forEach(r => {
+                    if (scope.lineValue && scope.lineValue !== 'All' && r.line !== scope.lineValue) return;
+                    manpowerRows.push(r);
+                });
+            });
+            const periodLabelOf = date => {
+                const label = formatDailyPeriodLabel(dailyPeriodKey(date, period), period);
+                return Array.isArray(label) ? label.join(' ') : String(label);
+            };
+            const manpower = summarizePowerPointManpower(manpowerRows, trends.period.labels, periodLabelOf);
+            // Changeover times by line and period (same events as the changeover table on screen).
+            const changeovers = summarizePowerPointChangeovers(
+                computeChangeoverEvents({ startDate: scope.startDate, endDate: scope.endDate }),
+                trends.period.labels, periodLabelOf, changeoverStandardMin);
 
             // Freeze every number the slides use before any await, so auto-refresh cannot mix periods.
             const modelStats = {};
@@ -12134,6 +12264,84 @@ function doPost(e) {
                         ? text('กรุ๊ปตามชีต Group ชุดเดียวกับหน้าจอ · PCS/hr = ยอด ÷ จำนวนชั่วโมงที่กรุ๊ปนั้นมีการสแกน', 'Groups follow the Group sheet, as on the dashboard · PCS/hr = output ÷ hours in which the group was scanned')
                         : text('PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน', 'PCS/hr = output ÷ hours in which the model was scanned')}`);
                 });
+                // ---- Average manpower per period ----
+                if (manpower.hasData) {
+                    const mpChunks = [];
+                    for (let i = 0; i < manpower.items.length; i += 12) mpChunks.push(manpower.items.slice(i, i + 12));
+                    mpChunks.forEach((chunk, index) => {
+                        const page = addPage(`${text('กำลังคนเฉลี่ย', 'Average manpower')} ${periodNames[period]}${mpChunks.length > 1 ? ` (${index + 1}/${mpChunks.length})` : ''}`);
+                        addPowerPointChart(page, powerPointManpowerChartSpec(chunk, english), { x: 0.4, y: 1.25, w: 7.3, h: 4.6 });
+                        const one = n => n === null ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                        const rows = [tableHeader([text('ช่วง', 'Period'), text('วัน', 'Days'), text('คน/วัน', 'People/day'), text('ประกอบ', 'Assembly'), text('สนับสนุน', 'Support'), 'PCS/' + text('คน/ชม.', 'man-hr')])];
+                        chunk.forEach(item => rows.push([
+                            { text: item.label, options: { bold: true } },
+                            { text: item.days ? String(item.days) : '-', options: { align: 'right' } },
+                            { text: one(item.avgPeople), options: { align: 'right', bold: true, color: C.indigo } },
+                            { text: one(item.avgAssemblers), options: { align: 'right' } },
+                            { text: one(item.avgSupport), options: { align: 'right' } },
+                            { text: one(item.perManHour), options: { align: 'right' } }
+                        ]));
+                        page.addTable(rows, { x: 7.85, y: 1.35, w: 4.9, colW: [1.05, 0.55, 0.85, 0.9, 0.8, 0.75], fontSize: 10, color: C.text,
+                            border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.3, autoPage: false });
+                        const filled = chunk.filter(i => i.days > 0);
+                        const top = filled.reduce((a, b) => (b.avgPeople > a.avgPeople ? b : a), filled[0]);
+                        const low = filled.reduce((a, b) => (b.avgPeople < a.avgPeople ? b : a), filled[0]);
+                        const parts = [`${text('เฉลี่ย', 'Average')} ${one(manpower.overall)} ${text('คน/วัน', 'people/day')}`];
+                        if (filled.length > 1) parts.push(`${text('สูงสุด', 'highest')} ${top.label} (${one(top.avgPeople)})`, `${text('ต่ำสุด', 'lowest')} ${low.label} (${one(low.avgPeople)})`);
+                        addTakeaway(page, parts.join(' · '));
+                        addFootnote(page, text('คน/วัน = ผลรวมคนทุกกะทุกไลน์ในหนึ่งวัน (ประกอบ + Feeder + Leader) เฉลี่ยเฉพาะวันที่กรอกกำลังคน · ประกอบ = พนักงานประกอบ ส่วนสนับสนุน = Feeder + Leader · PCS/คน/ชม. = ยอด ÷ ชั่วโมงคนของพนักงานประกอบ (เฉพาะไลน์ที่กรอกกำลังคน)',
+                            'People/day = everyone on all shifts and lines in a day (assembly + feeder + leader), averaged over days with manpower entered · Support = feeder + leader · PCS/man-hr = output ÷ assembler man-hours (lines with manpower only)'));
+                    });
+                }
+
+                // ---- Changeover trend by line ----
+                if (changeovers.hasData) {
+                    const lineColors = ['4338CA', 'F97316', '0EA5E9', '16A34A', 'DB2777', 'EAB308', '7C3AED', '14B8A6', '64748B', 'DC2626'];
+                    const one = n => n === null || n === undefined ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                    const coLineName = line => line === '-' ? text('ไม่ระบุไลน์', 'Unspecified line') : `Line ${line}`;
+                    const labelChunks = [];
+                    for (let i = 0; i < trends.period.labels.length; i += 12) labelChunks.push([i, Math.min(i + 12, trends.period.labels.length)]);
+                    labelChunks.forEach(([from, to], index) => {
+                        const page = addPage(`${text('แนวโน้มเวลาเปลี่ยนรุ่นแต่ละไลน์', 'Changeover time trend by line')} ${periodNames[period]}${labelChunks.length > 1 ? ` (${index + 1}/${labelChunks.length})` : ''}`);
+                        const labels = trends.period.labels.slice(from, to);
+                        const series = changeovers.lines.map(l => ({ name: coLineName(l.line), labels,
+                            values: l.items.slice(from, to).map(i => i.avgMin === null ? null : Math.round(i.avgMin * 10) / 10) }));
+                        page.addChart(ppt.ChartType.line, series, {
+                            x: 0.4, y: 1.25, w: 7.3, h: 4.6, chartColors: changeovers.lines.map((_, i) => lineColors[i % lineColors.length]),
+                            lineSize: 2.5, lineDataSymbol: 'circle', lineDataSymbolSize: 7, displayBlanksAs: 'gap',
+                            showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: 'Sarabun', legendColor: '334155',
+                            catAxisLabelFontSize: 10, catAxisLabelFontFace: 'Sarabun', catAxisLabelColor: '475569', catGridLine: { style: 'none' },
+                            valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun',
+                            valAxisLabelColor: '475569', valGridLine: { color: 'E2E8F0', size: 0.5 },
+                            showValAxisTitle: true, valAxisTitle: text('นาที/ครั้ง', 'min / changeover'), valAxisTitleFontSize: 10, valAxisTitleColor: '475569'
+                        });
+                        const firstLabel = text('ช่วงแรก', 'First');
+                        const lastLabel = text('ล่าสุด', 'Latest');
+                        const rows = [tableHeader([text('ไลน์', 'Line'), text('ครั้ง', 'Count'), firstLabel, lastLabel, text('เปลี่ยนแปลง', 'Change'), text('มาตรฐาน', 'Std')])];
+                        changeovers.lines.forEach((l, i) => {
+                            const better = l.change !== null && l.change < 0;
+                            rows.push([
+                                { text: coLineName(l.line), options: { bold: true, color: lineColors[i % lineColors.length] } },
+                                { text: String(l.count), options: { align: 'right' } },
+                                { text: l.first ? one(l.first.avgMin) : '-', options: { align: 'right' } },
+                                { text: l.last ? one(l.last.avgMin) : '-', options: { align: 'right' } },
+                                { text: l.change === null ? '-' : `${l.change > 0 ? '+' : ''}${Math.round(l.change)}%`,
+                                    options: { align: 'right', bold: true, color: l.change === null ? C.sub : better ? C.good : C.bad } },
+                                { text: l.standard > 0 ? one(l.standard) : '-', options: { align: 'right', color: C.sub } }
+                            ]);
+                        });
+                        page.addTable(rows, { x: 7.85, y: 1.35, w: 4.9, colW: [1.0, 0.55, 0.75, 0.75, 0.95, 0.9], fontSize: 10, color: C.text,
+                            border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.3, autoPage: false });
+                        const trendLines = changeovers.lines.filter(l => l.change !== null);
+                        const message = trendLines.length
+                            ? trendLines.map(l => `${coLineName(l.line)} ${l.change < 0 ? text('เร็วขึ้น', 'faster by') : text('ช้าลง', 'slower by')} ${Math.abs(Math.round(l.change))}% (${one(l.first.avgMin)} → ${one(l.last.avgMin)} ${text('นาที', 'min')})`).join(' · ')
+                            : text('ยังมีข้อมูลเปลี่ยนรุ่นช่วงเดียว จึงยังเทียบแนวโน้มไม่ได้', 'Changeovers fall in one period only, so there is no trend to compare yet');
+                        addTakeaway(page, message);
+                        addFootnote(page, text('นาที/ครั้ง = เวลาเสียเฉลี่ยต่อการเปลี่ยนรุ่น (ช่องว่างระหว่างชิ้นสุดท้ายของรุ่นเดิมกับชิ้นแรกของรุ่นใหม่ หักเวลาพักและรอบเวลาผลิต 1 ชิ้น) · ช่วงแรก/ล่าสุด = ช่วงแรกและช่วงสุดท้ายที่มีการเปลี่ยนรุ่น · ค่าลบ = เปลี่ยนรุ่นเร็วขึ้น · มาตรฐานตามที่ Forecast ใช้',
+                            'Min/changeover = average time lost per changeover (gap between the last piece of the old model and the first of the new, less breaks and one cycle time) · First/Latest = first and last periods with changeovers · negative = faster · Std as used by Forecast'));
+                    });
+                }
+
                 if (trends.hour && trends.hour.labels.length) {
                     addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
                 }
