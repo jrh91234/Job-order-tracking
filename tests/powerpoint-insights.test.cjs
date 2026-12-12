@@ -4,9 +4,9 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('barcode.html', 'utf8');
 const start = html.indexOf('        function buildPowerPointInsights(');
-const end = html.indexOf('        // kind: \'output\' (bars + target)', start);
+const end = html.indexOf('        // Places a chart spec on a slide', start);
 assert.ok(start >= 0 && end > start, 'PowerPoint insight helpers exist');
-const context = {};
+const context = { POWERPOINT_EEF_COLOR: '#f97316' };
 vm.createContext(context);
 vm.runInContext(html.slice(start, end), context);
 
@@ -82,4 +82,14 @@ assert.equal(shades[2], '#312e81', 'highest bar is darkest');
 assert.equal(shades[0], '#c7d2fe', 'zero is lightest');
 assert.equal(shades[3], '#c7d2fe', 'missing value counts as zero');
 assert.equal(context.powerPointBarShades([0, 0])[0], '#c7d2fe', 'all-zero does not divide by zero');
+const spec = context.powerPointTrendChartSpec({ labels: ['a', 'b'], actual: [10, 20], target: [15, 15], eef: [50, null] }, 'combined', true, { showTarget: false });
+assert.deepEqual(Array.from(spec.types, t => t.type), ['bar', 'line'], 'bars + %EEF, no target line');
+assert.deepEqual(Array.from(spec.types[0].options.chartColors), ['7C80C0', '312E81'], 'one colour per bar, tallest darkest');
+assert.equal(spec.types[1].data[0].values[1], null, 'missing %EEF stays a gap');
+assert.equal(spec.types[1].options.secondaryValAxis, true);
+assert.equal(spec.options.valAxes[1].valAxisMaxVal, 120);
+const plain = context.powerPointTrendChartSpec({ labels: ['a'], actual: [5], target: [8], eef: [null] }, 'output', false);
+assert.deepEqual(Array.from(plain.types, t => t.type), ['bar', 'line'], 'hourly keeps its target line');
+assert.equal(plain.types[0].data[0].name, 'ยอดจริง (PCS)');
+assert.equal(plain.options.valAxes, undefined, 'single axis without %EEF');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
