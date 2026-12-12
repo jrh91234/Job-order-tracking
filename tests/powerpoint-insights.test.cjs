@@ -100,4 +100,9 @@ assert.equal(context.stripEmptyWorksheetCells('<row r="3"><c r="A3" t="s"><v>4</
     '<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c></row>');
 assert.equal(context.setPowerPointThaiFont('<a:majorFont><a:latin typeface="Sarabun"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Thai" typeface="Angsana New"/></a:majorFont>'),
     '<a:majorFont><a:latin typeface="Sarabun"/><a:ea typeface=""/><a:cs typeface="Leelawadee UI"/><a:font script="Thai" typeface="Leelawadee UI"/></a:majorFont>', 'Thai text gets a font Windows has');
+assert.equal(context.stripEmptyPowerPointChartPoints('<a:ln w="1.5" cap="flat"/><a:ln w="19050" cap="flat"/>'),
+    '<a:ln w="19050" cap="flat"/><a:ln w="19050" cap="flat"/>', 'fractional line widths become whole EMU');
+const combo = context.powerPointTrendChartSpec({ labels: ['a', 'b'], actual: [5, 9], target: [8, 8], eef: [60, 90] }, 'combined', true, { showTarget: false });
+assert.equal(combo.options.lineDataSymbolLineSize, 1.5, 'marker outline set on the chart, where pptxgenjs converts it');
+assert.ok(combo.types.every(t => t.options.lineDataSymbolLineSize === undefined), 'no series-level marker outline width');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
