@@ -105,4 +105,6 @@ assert.equal(context.stripEmptyPowerPointChartPoints('<a:ln w="1.5" cap="flat"/>
 const combo = context.powerPointTrendChartSpec({ labels: ['a', 'b'], actual: [5, 9], target: [8, 8], eef: [60, 90] }, 'combined', true, { showTarget: false });
 assert.equal(combo.options.lineDataSymbolLineSize, 1.5, 'marker outline set on the chart, where pptxgenjs converts it');
 assert.ok(combo.types.every(t => t.options.lineDataSymbolLineSize === undefined), 'no series-level marker outline width');
+assert.equal(context.renumberPowerPointShapeIds('<p:cNvPr id="1" name="a"/><p:cNvPr id="25" name="b"/><p:cNvPr id="7" name="c"/><p:cNvPr id="25" name="d"/>'),
+    '<p:cNvPr id="1" name="a"/><p:cNvPr id="2" name="b"/><p:cNvPr id="3" name="c"/><p:cNvPr id="4" name="d"/>', 'shape ids on a slide are unique');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');

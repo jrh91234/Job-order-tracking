@@ -11742,6 +11742,13 @@ function doPost(e) {
                 .replace(/<a:font script="Thai" typeface="[^"]*"\s*\/>/g, `<a:font script="Thai" typeface="${POWERPOINT_THAI_FONT}"/>`);
         }
 
+        // pptxgenjs gives shapes clashing ids (the slide number is always 25, a table can reuse a chart's id).
+        // Two shapes with one id on a slide make PowerPoint ask to repair the deck, so number them afresh.
+        function renumberPowerPointShapeIds(xml) {
+            let next = 0;
+            return String(xml).replace(/<p:cNvPr id="\d+"/g, () => `<p:cNvPr id="${++next}"`);
+        }
+
         // Writes the deck, cleans its charts, and returns a Blob ready to download.
         async function buildCleanPowerPointBlob(ppt) {
             const Zip = window.JSZip;
@@ -11752,6 +11759,9 @@ function doPost(e) {
             const names = Object.keys(zip.files);
             for (const name of names.filter(n => /^ppt\/charts\/chart\d+\.xml$/.test(n))) {
                 zip.file(name, stripEmptyPowerPointChartPoints(await zip.file(name).async('string')));
+            }
+            for (const name of names.filter(n => /^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster|notesSlides\/notesSlide)\d+\.xml$/.test(n))) {
+                zip.file(name, renumberPowerPointShapeIds(await zip.file(name).async('string')));
             }
             for (const name of names.filter(n => /^ppt\/theme\/theme\d+\.xml$/.test(n))) {
                 zip.file(name, setPowerPointThaiFont(await zip.file(name).async('string')));
