@@ -4,7 +4,7 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('barcode.html', 'utf8');
 const start = html.indexOf('        function snapshotPowerPointTrends(');
-const end = html.indexOf('        function powerPointChartImage(', start);
+const end = html.indexOf('        // %EEF is orange so it stands apart', start);
 assert.ok(start >= 0 && end > start, 'PowerPoint trend helpers exist');
 const context = { DAILY_TARGET_LABEL: 'เป้าหมาย (Target)', DAILY_EEF_LABEL: '%EEF' };
 vm.createContext(context);

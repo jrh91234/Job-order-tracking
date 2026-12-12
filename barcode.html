@@ -11667,69 +11667,62 @@ function doPost(e) {
             });
         }
 
-        // kind: 'output' (bars + target), 'eef' (line only) or 'combined' (bars + target on the
-        // left axis, %EEF line on a right axis) so output and efficiency read on one slide.
-        // opts: showTarget (default true) and the canvas width/height.
-        function powerPointChartImage(trend, kind, english, opts = {}) {
-            const canvas = document.createElement('canvas');
-            canvas.width = opts.width || 1600;
-            canvas.height = opts.height || 610;
-            const showTarget = opts.showTarget !== false;
-            const isEef = kind === 'eef';
+        // Native PowerPoint chart (not a picture) for a trend, so bars, colours and data stay editable
+        // in PowerPoint. kind: 'output' (bars, optional target line) or 'combined' (bars on the left
+        // axis, %EEF line on a right axis). Returns { types, options } for slide.addChart.
+        function powerPointTrendChartSpec(trend, kind, english, opts = {}) {
+            const hex = color => String(color).replace('#', '').toUpperCase();
             const combined = kind === 'combined';
-            const eefLine = {
-                type: 'line', label: '%EEF', data: trend.eef, borderColor: POWERPOINT_EEF_COLOR,
-                backgroundColor: POWERPOINT_EEF_COLOR, borderWidth: 4, pointRadius: 7, pointBorderColor: '#ffffff',
-                pointBorderWidth: 2, spanGaps: true,
-                yAxisID: combined ? 'y1' : 'y', order: 0
-            };
-            const datasets = isEef ? [eefLine] : [{
-                type: 'bar', label: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', data: trend.actual,
-                backgroundColor: powerPointBarShades(trend.actual), borderRadius: 4, order: 2
-            }].concat(showTarget ? [{
-                type: 'line', label: english ? 'Target (PCS)' : 'เป้าหมาย (PCS)', data: trend.target,
-                borderColor: '#ef4444', backgroundColor: '#ef4444', borderWidth: 4,
-                borderDash: [8, 6], pointRadius: 4, order: 1
-            }] : []).concat(combined ? [eefLine] : []);
-            const tickFont = { family: 'Prompt', size: 18 };
-            const scales = {
-                x: { ticks: { autoSkip: false, maxRotation: 0, font: tickFont }, grid: { display: false } },
-                y: { beginAtZero: true, suggestedMax: isEef ? 120 : undefined,
-                    ticks: { font: tickFont, callback: value => isEef ? `${value}%` : Number(value).toLocaleString() },
-                    grid: { color: '#e2e8f0' } }
+            const showTarget = opts.showTarget !== false;
+            const font = 'Sarabun';
+            const labels = trend.labels.slice();
+            const types = [{
+                type: 'bar',
+                data: [{ name: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', labels, values: trend.actual.map(v => Number(v) || 0) }],
+                // One series with several colours: pptxgenjs writes a colour per bar (light → dark by value).
+                options: { chartColors: powerPointBarShades(trend.actual).map(hex), barGapWidthPct: 45 }
+            }];
+            if (showTarget) {
+                types.push({
+                    type: 'line',
+                    data: [{ name: english ? 'Target (PCS)' : 'เป้าหมาย (PCS)', labels, values: trend.target.map(v => Number(v) || 0) }],
+                    options: { chartColors: ['EF4444'], lineSize: 2, lineDash: 'dash', lineDataSymbol: 'circle', lineDataSymbolSize: 6 }
+                });
+            }
+            if (combined) {
+                types.push({
+                    type: 'line',
+                    data: [{ name: '%EEF', labels, values: trend.eef.map(v => v === null || v === undefined ? null : Math.round(Number(v))) }],
+                    options: { chartColors: [hex(POWERPOINT_EEF_COLOR)], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 8,
+                        lineDataSymbolLineColor: 'FFFFFF', lineDataSymbolLineSize: 1.5, secondaryValAxis: true, secondaryCatAxis: true }
+                });
+            }
+            const pcsAxis = { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font,
+                valAxisLabelColor: '475569', valGridLine: { color: 'E2E8F0', size: 0.5 } };
+            const options = {
+                barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: font, legendColor: '334155',
+                catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569', catGridLine: { style: 'none' },
+                displayBlanksAs: 'gap'
             };
             if (combined) {
-                scales.y1 = { beginAtZero: true, suggestedMax: 120, position: 'right',
-                    ticks: { font: tickFont, color: POWERPOINT_EEF_COLOR, callback: value => `${value}%` }, grid: { display: false } };
+                options.valAxes = [pcsAxis, { valAxisMinVal: 0, valAxisMaxVal: 120, valAxisMajorUnit: 20, valAxisLabelFormatCode: '0"%"',
+                    valAxisLabelFontSize: 10, valAxisLabelFontFace: font, valAxisLabelColor: hex(POWERPOINT_EEF_COLOR), valGridLine: { style: 'none' } }];
+                options.catAxes = [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }];
+            } else {
+                Object.assign(options, pcsAxis);
             }
-            const chart = new Chart(canvas.getContext('2d'), {
-                type: 'bar', data: { labels: trend.labels, datasets },
-                options: {
-                    responsive: false, animation: false, devicePixelRatio: 1,
-                    plugins: { legend: { labels: { font: { family: 'Prompt', size: 22 }, boxWidth: 32, sort: (a, b) => a.datasetIndex - b.datasetIndex,
-                        // Shaded bars have one colour per bar; show a single mid-indigo swatch for them.
-                        generateLabels: chart => Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item =>
-                            Array.isArray(chart.data.datasets[item.datasetIndex].backgroundColor)
-                                ? { ...item, fillStyle: '#4338ca', strokeStyle: '#4338ca' } : item) } }, tooltip: { enabled: false } },
-                    layout: { padding: { top: 10, right: 20, bottom: 5, left: 10 } },
-                    scales
-                }
-            });
-            const image = canvas.toDataURL('image/png');
-            chart.destroy();
-            return image;
+            return { types, options };
         }
 
-        // Renders any Chart.js config to a PNG for a slide; fonts match the trend charts.
-        function powerPointRenderChart(config, width, height) {
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            config.options = Object.assign({ responsive: false, animation: false, devicePixelRatio: 1 }, config.options || {});
-            const chart = new Chart(canvas.getContext('2d'), config);
-            const image = canvas.toDataURL('image/png');
-            chart.destroy();
-            return image;
+        // Places a chart spec on a slide: a combo chart for several types, a plain chart for one.
+        function addPowerPointChart(slide, spec, position) {
+            const options = { ...spec.options, ...position };
+            if (spec.types.length === 1) {
+                const only = spec.types[0];
+                slide.addChart(only.type, only.data, { ...options, ...only.options });
+            } else {
+                slide.addChart(spec.types, options);
+            }
         }
 
         const PPT_COLOR = { navy: '1E1B4B', indigo: '4338CA', accent: '6366F1', soft: 'EEF2FF', border: 'E2E8F0',
@@ -11921,39 +11914,19 @@ function doPost(e) {
                     const page = addPage(text('เปรียบเทียบประสิทธิภาพรายไลน์', 'Line comparison'));
                     const lines = insights.lines.slice().sort((a, b) => (b.eff === null ? -1 : b.eff) - (a.eff === null ? -1 : a.eff));
                     const hasEff = lines.some(l => l.eff !== null);
-                    const chartImage = powerPointRenderChart({
-                        type: 'bar',
-                        data: { labels: lines.map(l => l.name), datasets: [{
-                            label: hasEff ? 'Eff %' : text('ยอดผลิต (PCS)', 'Output (PCS)'),
-                            data: lines.map(l => hasEff ? (l.eff === null ? 0 : Math.round(l.eff)) : l.qty),
-                            backgroundColor: lines.map(l => '#' + (hasEff ? powerPointEffColor(l.eff, target) : C.indigo)),
-                            borderRadius: 6, barThickness: Math.max(18, Math.min(60, 360 / lines.length))
-                        }] },
+                    addPowerPointChart(page, {
+                        types: [{ type: 'bar', data: [{ name: hasEff ? 'Eff %' : text('ยอดผลิต (PCS)', 'Output (PCS)'), labels: lines.map(l => l.name),
+                            values: lines.map(l => hasEff ? (l.eff === null ? 0 : Math.round(l.eff)) : l.qty) }],
+                            options: { chartColors: lines.map(l => hasEff ? powerPointEffColor(l.eff, target) : C.indigo) } }],
                         options: {
-                            indexAxis: 'y',
-                            plugins: { legend: { display: false }, tooltip: { enabled: false } },
-                            layout: { padding: { top: 10, right: 30, bottom: 5, left: 5 } },
-                            scales: {
-                                x: { beginAtZero: true, suggestedMax: hasEff ? 120 : undefined, ticks: { font: { family: 'Prompt', size: 18 }, callback: v => hasEff ? `${v}%` : Number(v).toLocaleString() }, grid: { color: '#e2e8f0' } },
-                                y: { ticks: { font: { family: 'Prompt', size: 20, weight: 'bold' } }, grid: { display: false } }
-                            }
-                        },
-                        plugins: hasEff ? [{
-                            id: 'targetLine',
-                            afterDraw(chart) {
-                                const x = chart.scales.x.getPixelForValue(target);
-                                const { top, bottom } = chart.chartArea;
-                                const ctx = chart.ctx;
-                                ctx.save();
-                                ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.setLineDash([10, 6]);
-                                ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
-                                ctx.setLineDash([]); ctx.fillStyle = '#ef4444'; ctx.font = 'bold 18px Prompt';
-                                ctx.fillText(`${text('เป้า', 'Target')} ${target}%`, x + 6, top + 18);
-                                ctx.restore();
-                            }
-                        }] : []
-                    }, 1000, 640);
-                    page.addImage({ data: chartImage, x: 0.5, y: 1.3, w: 6.6, h: 4.22 });
+                            barDir: 'bar', barGapWidthPct: 50, showLegend: false, catAxisOrientation: 'maxMin',
+                            catAxisLabelFontSize: 12, catAxisLabelFontFace: 'Sarabun', catAxisLabelFontBold: true, catAxisLabelColor: C.text,
+                            valAxisMinVal: 0, valAxisMaxVal: hasEff ? 120 : undefined, valAxisLabelFormatCode: hasEff ? '0"%"' : '#,##0',
+                            valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun', valGridLine: { color: 'E2E8F0', size: 0.5 },
+                            showValue: true, dataLabelFormatCode: hasEff ? '0"%"' : '#,##0', dataLabelPosition: 'outEnd', dataLabelFontSize: 11,
+                            dataLabelFontFace: 'Sarabun', dataLabelFontBold: true, dataLabelColor: C.text
+                        }
+                    }, { x: 0.5, y: 1.3, w: 6.6, h: 4.3 });
                     const rows = [tableHeader([text('ไลน์', 'Line'), text('ยอด (PCS)', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr', 'Eff %'])];
                     insights.lines.forEach(l => rows.push([
                         { text: l.name, options: { bold: true } },
@@ -11965,30 +11938,31 @@ function doPost(e) {
                     page.addTable(rows.slice(0, 13), { x: 7.35, y: 1.35, w: 5.4, colW: [1.5, 1.1, 0.95, 0.85, 1.0], fontSize: 12, color: C.text,
                         border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.36, autoPage: false });
                     addTakeaway(page, insights.takeaways.lines);
-                    addFootnote(page, text(`Eff % คิดจากชั่วโมงที่จบแล้ว · เส้นประสีแดง = เป้า ${target}% · เขียว ≥ ${target}%, เหลือง ≥ ${target - 5}%, แดงต่ำกว่านั้น`, `Eff % uses completed hours · dashed red line = ${target}% target · green ≥ ${target}%, amber ≥ ${target - 5}%, red below`));
+                    addFootnote(page, text(`Eff % คิดจากชั่วโมงที่จบแล้ว · เป้า ${target}% · เขียว ≥ ${target}%, เหลือง ≥ ${target - 5}%, แดงต่ำกว่านั้น`, `Eff % uses completed hours · target ${target}% · green ≥ ${target}%, amber ≥ ${target - 5}%, red below`));
                 }
 
                 // ---- Downtime Pareto ----
                 if (insights.pareto.length) {
                     const page = addPage(text('Pareto สาเหตุ Downtime', 'Downtime Pareto'));
                     const items = insights.pareto.slice(0, 10);
-                    const pareto = powerPointRenderChart({
-                        type: 'bar',
-                        data: { labels: items.map(g => g.label.length > 22 ? g.label.slice(0, 21) + '…' : g.label), datasets: [
-                            { type: 'bar', label: text('Downtime (นาที)', 'Downtime (min)'), data: items.map(g => Math.round(g.minutes)), backgroundColor: items.map((_, i) => i === 0 ? '#dc2626' : '#f87171'), borderRadius: 4, yAxisID: 'y', order: 2 },
-                            { type: 'line', label: text('สะสม %', 'Cumulative %'), data: items.map(g => Math.round(g.cumulative)), borderColor: '#1e1b4b', backgroundColor: '#1e1b4b', borderWidth: 4, pointRadius: 6, yAxisID: 'y1', order: 1 }
-                        ] },
+                    const paretoLabels = items.map(g => g.label.length > 22 ? g.label.slice(0, 21) + '…' : g.label);
+                    addPowerPointChart(page, {
+                        types: [
+                            { type: 'bar', data: [{ name: text('Downtime (นาที)', 'Downtime (min)'), labels: paretoLabels, values: items.map(g => Math.round(g.minutes)) }],
+                                options: { chartColors: items.map((_, i) => i === 0 ? 'DC2626' : 'F87171'), barGapWidthPct: 40 } },
+                            { type: 'line', data: [{ name: text('สะสม %', 'Cumulative %'), labels: paretoLabels, values: items.map(g => Math.round(g.cumulative)) }],
+                                options: { chartColors: [C.navy], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 7, secondaryValAxis: true, secondaryCatAxis: true } }
+                        ],
                         options: {
-                            plugins: { legend: { labels: { font: { family: 'Prompt', size: 20 }, boxWidth: 30 } }, tooltip: { enabled: false } },
-                            layout: { padding: { top: 10, right: 15, bottom: 5, left: 10 } },
-                            scales: {
-                                x: { ticks: { autoSkip: false, maxRotation: 30, font: { family: 'Prompt', size: 17 } }, grid: { display: false } },
-                                y: { beginAtZero: true, position: 'left', ticks: { font: { family: 'Prompt', size: 17 } }, title: { display: true, text: text('นาที', 'minutes'), font: { family: 'Prompt', size: 18 } }, grid: { color: '#e2e8f0' } },
-                                y1: { beginAtZero: true, max: 100, position: 'right', ticks: { font: { family: 'Prompt', size: 17 }, callback: v => `${v}%` }, grid: { display: false } }
-                            }
+                            barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: 'Sarabun',
+                            valAxes: [
+                                { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun', valGridLine: { color: 'E2E8F0', size: 0.5 },
+                                    showValAxisTitle: true, valAxisTitle: text('นาที', 'minutes'), valAxisTitleFontSize: 10, valAxisTitleFontFace: 'Sarabun' },
+                                { valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: 20, valAxisLabelFormatCode: '0"%"', valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun', valGridLine: { style: 'none' } }
+                            ],
+                            catAxes: [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
                         }
-                    }, 1250, 640);
-                    page.addImage({ data: pareto, x: 0.45, y: 1.3, w: 8.2, h: 4.2 });
+                    }, { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
                     const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), '%'])];
                     items.forEach(g => rows.push([
                         { text: g.label },
@@ -12008,7 +11982,7 @@ function doPost(e) {
                     const chunks = splitPowerPointTrend(data);
                     chunks.forEach((chunk, index) => {
                         const page = addPage(`${title}${chunks.length > 1 ? ` (${index + 1}/${chunks.length})` : ''}`);
-                        page.addImage({ data: powerPointChartImage(chunk, kind, english), x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
+                        addPowerPointChart(page, powerPointTrendChartSpec(chunk, kind, english), { x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
                         addTakeaway(page, powerPointTrendTakeaway(chunk, kind, english, target));
                         addFootnote(page, footnote);
                     });
@@ -12030,25 +12004,24 @@ function doPost(e) {
                     const page = addPage(`${periodTitle}${periodChunks.length > 1 ? ` (${index + 1}/${periodChunks.length})` : ''}`);
                     const trendTakeaway = powerPointTrendTakeaway(chunk, periodKind, english, target, noTarget);
                     if (index > 0 || !insights.mix.items.length) {
-                        page.addImage({ data: powerPointChartImage(chunk, periodKind, english, noTarget), x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
+                        addPowerPointChart(page, powerPointTrendChartSpec(chunk, periodKind, english, noTarget), { x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
                         addTakeaway(page, trendTakeaway);
                         addFootnote(page, periodNote);
                         return;
                     }
                     // Left: trend chart. Right: doughnut by model group (or model) with the top items listed under it.
-                    page.addImage({ data: powerPointChartImage(chunk, periodKind, english, { showTarget: false, width: 1150, height: 720 }), x: 0.4, y: 1.25, w: 7.3, h: 4.57 });
+                    addPowerPointChart(page, powerPointTrendChartSpec(chunk, periodKind, english, noTarget), { x: 0.4, y: 1.25, w: 7.3, h: 4.6 });
                     const mix = insights.mix;
                     const byGroup = mix.kind === 'group';
                     // Groups keep their dashboard colours; "Others" is always grey.
                     const colorOf = (item, i) => byGroup ? (groupColors[item.label] || palette[i % palette.length]) : palette[i % palette.length];
                     const sliceItems = mix.listed.map((item, i) => ({ label: item.label, qty: item.qty, color: colorOf(item, i) }))
                         .concat(mix.others ? [{ label: mix.others.label, qty: mix.others.qty, color: '#94a3b8' }] : []);
-                    const doughnut = powerPointRenderChart({
-                        type: 'doughnut',
-                        data: { labels: sliceItems.map(sl => sl.label), datasets: [{ data: sliceItems.map(sl => sl.qty), backgroundColor: sliceItems.map(sl => sl.color), borderColor: '#ffffff', borderWidth: 3 }] },
-                        options: { cutout: '60%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, layout: { padding: 6 } }
-                    }, 600, 600);
-                    page.addImage({ data: doughnut, x: 7.95, y: 1.25, w: 2.0, h: 2.0 });
+                    addPowerPointChart(page, {
+                        types: [{ type: 'doughnut', data: [{ name: text('ยอดผลิต', 'Output'), labels: sliceItems.map(sl => sl.label), values: sliceItems.map(sl => sl.qty) }],
+                            options: { chartColors: sliceItems.map(sl => sl.color.replace('#', '').toUpperCase()) } }],
+                        options: { holeSize: 62, showLegend: false, showLabel: false, showValue: false, showPercent: false, dataBorder: { pt: 1.5, color: 'FFFFFF' } }
+                    }, { x: 7.95, y: 1.25, w: 2.0, h: 2.0 });
                     page.addText([{ text: fmt(mix.total), options: { fontSize: 14, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 9, color: C.sub } }],
                         { x: 8.35, y: 1.95, w: 1.2, h: 0.6, align: 'center', margin: 0, valign: 'middle', fit: 'shrink' });
                     const noun = byGroup ? text('กรุ๊ป', 'groups') : text('รุ่น', 'models');
