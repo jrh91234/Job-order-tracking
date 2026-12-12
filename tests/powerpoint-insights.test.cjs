@@ -92,4 +92,10 @@ const plain = context.powerPointTrendChartSpec({ labels: ['a'], actual: [5], tar
 assert.deepEqual(Array.from(plain.types, t => t.type), ['bar', 'line'], 'hourly keeps its target line');
 assert.equal(plain.types[0].data[0].name, 'ยอดจริง (PCS)');
 assert.equal(plain.options.valAxes, undefined, 'single axis without %EEF');
+// Empty points (a period with no %EEF) make PowerPoint ask to repair the deck: they are dropped.
+const chartXml = '<c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>50</c:v></c:pt><c:pt idx="1"><c:v></c:v></c:pt><c:pt idx="2"><c:v>70</c:v></c:pt></c:numCache>';
+assert.equal(context.stripEmptyPowerPointChartPoints(chartXml),
+    '<c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>70</c:v></c:pt></c:numCache>');
+assert.equal(context.stripEmptyWorksheetCells('<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c><c r="C3"><v></v></c></row>'),
+    '<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c></row>');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
