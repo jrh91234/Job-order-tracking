@@ -1165,7 +1165,7 @@
                 กดปุ่มด้านล่างแล้วไฟล์จะถูกดาวน์โหลดลงเครื่องให้อัตโนมัติ
                 ครั้งแรกอาจใช้เวลาสักครู่เพราะระบบต้องโหลดตัวสร้างเอกสารก่อน ครั้งถัดไปจะเร็วขึ้น ·
                 ไฟล์ Excel ใช้หัวข้อชุดเดียวกับ PDF แยกหัวข้อละ 1 ชีต (กราฟจะส่งออกเป็นตัวเลขแทนรูป) ·
-                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, สัดส่วนรุ่น, Pareto Downtime, กราฟแนวโน้มยอดผลิตและประสิทธิภาพ และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
+                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, Pareto Downtime, แนวโน้มยอดผลิตและประสิทธิภาพคู่กับสัดส่วนรุ่น และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
             </div>
             </div>
 
@@ -11596,10 +11596,11 @@ function doPost(e) {
         }
 
         // One-line reading of a trend chunk, shown under each trend chart.
-        function powerPointTrendTakeaway(trend, kind, english, target) {
+        // opts.showTarget = false leaves out "periods met target" when the chart has no target line.
+        function powerPointTrendTakeaway(trend, kind, english, target, opts = {}) {
             const t = (th, en) => english ? en : th;
             if (kind === 'combined') {
-                const output = powerPointTrendTakeaway(trend, 'output', english, target);
+                const output = powerPointTrendTakeaway(trend, 'output', english, target, opts);
                 const eef = trend.eef ? trend.eef.filter(v => v !== null) : [];
                 if (!eef.length) return output;
                 const avg = eef.reduce((s, v) => s + v, 0) / eef.length;
@@ -11620,7 +11621,7 @@ function doPost(e) {
             const total = points.reduce((s, p) => s + p.actual, 0);
             const parts = [t(`รวม ${Math.round(total).toLocaleString('en-US')} ชิ้น`, `Total ${Math.round(total).toLocaleString('en-US')} pcs`),
                 t(`สูงสุด ${top.label} (${Math.round(top.actual).toLocaleString('en-US')})`, `peak ${top.label} (${Math.round(top.actual).toLocaleString('en-US')})`)];
-            if (withTarget.length) {
+            if (withTarget.length && opts.showTarget !== false) {
                 const met = withTarget.filter(p => p.actual >= p.target).length;
                 parts.push(t(`ถึงเป้า ${met}/${withTarget.length} ช่วง`, `${met}/${withTarget.length} periods met target`));
             }
@@ -11629,10 +11630,12 @@ function doPost(e) {
 
         // kind: 'output' (bars + target), 'eef' (line only) or 'combined' (bars + target on the
         // left axis, %EEF line on a right axis) so output and efficiency read on one slide.
-        function powerPointChartImage(trend, kind, english) {
+        // opts: showTarget (default true) and the canvas width/height.
+        function powerPointChartImage(trend, kind, english, opts = {}) {
             const canvas = document.createElement('canvas');
-            canvas.width = 1600;
-            canvas.height = 610;
+            canvas.width = opts.width || 1600;
+            canvas.height = opts.height || 610;
+            const showTarget = opts.showTarget !== false;
             const isEef = kind === 'eef';
             const combined = kind === 'combined';
             const eefLine = {
@@ -11643,11 +11646,11 @@ function doPost(e) {
             const datasets = isEef ? [eefLine] : [{
                 type: 'bar', label: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', data: trend.actual,
                 backgroundColor: '#4f46e5', borderRadius: 4, order: 2
-            }, {
+            }].concat(showTarget ? [{
                 type: 'line', label: english ? 'Target (PCS)' : 'เป้าหมาย (PCS)', data: trend.target,
                 borderColor: '#ef4444', backgroundColor: '#ef4444', borderWidth: 4,
                 borderDash: [8, 6], pointRadius: 4, order: 1
-            }].concat(combined ? [eefLine] : []);
+            }] : []).concat(combined ? [eefLine] : []);
             const tickFont = { family: 'Prompt', size: 18 };
             const scales = {
                 x: { ticks: { autoSkip: false, maxRotation: 0, font: tickFont }, grid: { display: false } },
@@ -11906,38 +11909,6 @@ function doPost(e) {
                     addFootnote(page, text(`Eff % คิดจากชั่วโมงที่จบแล้ว · เส้นประสีแดง = เป้า ${target}% · เขียว ≥ ${target}%, เหลือง ≥ ${target - 5}%, แดงต่ำกว่านั้น`, `Eff % uses completed hours · dashed red line = ${target}% target · green ≥ ${target}%, amber ≥ ${target - 5}%, red below`));
                 }
 
-                // ---- Models ----
-                if (insights.models.length) {
-                    const page = addPage(text('สัดส่วนยอดผลิตตามรุ่น', 'Output by model'));
-                    const palette = ['#4338ca', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#94a3b8'];
-                    const slices = insights.modelSlices;
-                    const doughnut = powerPointRenderChart({
-                        type: 'doughnut',
-                        data: { labels: slices.map(s => s.label), datasets: [{ data: slices.map(s => s.qty), backgroundColor: slices.map((_, i) => palette[i % palette.length]), borderColor: '#ffffff', borderWidth: 3 }] },
-                        options: {
-                            cutout: '58%',
-                            plugins: { legend: { position: 'right', labels: { font: { family: 'Prompt', size: 26 }, boxWidth: 28, padding: 16,
-                                generateLabels: chart => chart.data.labels.map((label, i) => ({ text: `${label}  ${slices[i].share.toFixed(1)}%`, fillStyle: palette[i % palette.length], strokeStyle: '#ffffff', index: i })) } }, tooltip: { enabled: false } },
-                            layout: { padding: 10 }
-                        }
-                    }, 1100, 640);
-                    page.addImage({ data: doughnut, x: 0.45, y: 1.3, w: 7.0, h: 4.07 });
-                    page.addText([{ text: fmt(insights.models.reduce((s, m) => s + m.qty, 0)), options: { fontSize: 22, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 11, color: C.sub } }],
-                        { x: 1.25, y: 2.95, w: 1.95, h: 0.8, align: 'center', margin: 0, valign: 'middle' });
-                    const rows = [tableHeader(['#', text('รุ่น', 'Model'), text('ยอด (PCS)', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr'])];
-                    insights.models.slice(0, 10).forEach((m, i) => rows.push([
-                        { text: String(i + 1), options: { color: C.sub } },
-                        { text: m.model, options: { bold: true } },
-                        { text: fmt(m.qty), options: { align: 'right' } },
-                        { text: `${m.share.toFixed(1)}%`, options: { align: 'right' } },
-                        { text: fmt(m.speed), options: { align: 'right' } }
-                    ]));
-                    page.addTable(rows, { x: 7.65, y: 1.35, w: 5.1, colW: [0.4, 1.9, 1.05, 0.9, 0.85], fontSize: 11, color: C.text,
-                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.36, autoPage: false });
-                    addTakeaway(page, insights.takeaways.models);
-                    addFootnote(page, text(`แสดง ${Math.min(10, insights.models.length)} จาก ${insights.models.length} รุ่นในตาราง · PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน`, `Table shows ${Math.min(10, insights.models.length)} of ${insights.models.length} models · PCS/hr = output ÷ hours in which the model was scanned`));
-                }
-
                 // ---- Downtime Pareto ----
                 if (insights.pareto.length) {
                     const page = addPage(text('Pareto สาเหตุ Downtime', 'Downtime Pareto'));
@@ -11983,12 +11954,69 @@ function doPost(e) {
                         addFootnote(page, footnote);
                     });
                 };
-                // Output and %EEF share one slide: bars + target on the left axis, %EEF on the right.
+
+                // Period trend (output bars + %EEF, no target line) shares its first slide with the model mix.
                 const periodHasEef = trends.period.eef.some(value => value !== null);
-                addTrendSlides(trends.period, periodHasEef ? 'combined' : 'output',
-                    `${periodHasEef ? text('แนวโน้มยอดผลิตและประสิทธิภาพ', 'Output and efficiency trend') : text('แนวโน้มยอดผลิต', 'Output trend')} ${periodNames[period]}`,
-                    text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · เป้าหมายตามกราฟบนหน้าจอ · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Targets follow the dashboard. Daily views over 31 days show only dates with scans.')
-                    + (periodHasEef ? text(' · %EEF (แกนขวา) = ยอดจริง ÷ เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว ช่วงที่ไม่มีค่าไม่แสดงจุด', ' · %EEF (right axis) = actual / target for completed hours; periods without a value have no point.') : ''));
+                const periodKind = periodHasEef ? 'combined' : 'output';
+                const noTarget = { showTarget: false };
+                const periodChunks = splitPowerPointTrend(trends.period);
+                const periodTitle = `${periodHasEef ? text('ยอดผลิต ประสิทธิภาพ และสัดส่วนรุ่น', 'Output, efficiency and model mix') : text('ยอดผลิตและสัดส่วนรุ่น', 'Output and model mix')} ${periodNames[period]}`;
+                const periodNote = text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Daily views over 31 days show only dates with scans.')
+                    + (periodHasEef ? text(' · %EEF (แกนขวา) = ยอดจริง ÷ เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว', ' · %EEF (right axis) = actual / target for completed hours') : '');
+                const palette = ['#4338ca', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#94a3b8'];
+                periodChunks.forEach((chunk, index) => {
+                    const page = addPage(`${periodTitle}${periodChunks.length > 1 ? ` (${index + 1}/${periodChunks.length})` : ''}`);
+                    const trendTakeaway = powerPointTrendTakeaway(chunk, periodKind, english, target, noTarget);
+                    if (index > 0 || !insights.models.length) {
+                        page.addImage({ data: powerPointChartImage(chunk, periodKind, english, noTarget), x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
+                        addTakeaway(page, trendTakeaway);
+                        addFootnote(page, periodNote);
+                        return;
+                    }
+                    // Left: trend chart. Right: model doughnut with the top models listed under it.
+                    page.addImage({ data: powerPointChartImage(chunk, periodKind, english, { showTarget: false, width: 1150, height: 720 }), x: 0.4, y: 1.25, w: 7.3, h: 4.57 });
+                    const slices = insights.modelSlices;
+                    const doughnut = powerPointRenderChart({
+                        type: 'doughnut',
+                        data: { labels: slices.map(sl => sl.label), datasets: [{ data: slices.map(sl => sl.qty), backgroundColor: slices.map((_, i) => palette[i % palette.length]), borderColor: '#ffffff', borderWidth: 3 }] },
+                        options: { cutout: '60%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, layout: { padding: 6 } }
+                    }, 600, 600);
+                    page.addImage({ data: doughnut, x: 7.95, y: 1.25, w: 2.0, h: 2.0 });
+                    const totalPcs = insights.models.reduce((sum, m) => sum + m.qty, 0);
+                    page.addText([{ text: fmt(totalPcs), options: { fontSize: 14, bold: true, color: C.indigo, breakLine: true } }, { text: 'PCS', options: { fontSize: 9, color: C.sub } }],
+                        { x: 8.35, y: 1.95, w: 1.2, h: 0.6, align: 'center', margin: 0, valign: 'middle', fit: 'shrink' });
+                    const top3 = insights.models.slice(0, 3).reduce((sum, m) => sum + m.share, 0);
+                    page.addText([
+                        { text: text('สัดส่วนตามรุ่น', 'Model mix'), options: { fontSize: 15, bold: true, color: C.text, breakLine: true } },
+                        { text: `${insights.models.length} ${text('รุ่น', 'models')}`, options: { fontSize: 12, color: C.sub, breakLine: true } },
+                        { text: `${text('3 รุ่นแรก', 'Top 3')} = ${top3.toFixed(0)}%`, options: { fontSize: 12, color: C.sub, breakLine: true } },
+                        { text: `${text('รุ่นหลัก', 'Main')}: ${insights.models[0].model} (${insights.models[0].share.toFixed(1)}%)`, options: { fontSize: 12, color: C.sub } }
+                    ], { x: 10.1, y: 1.4, w: 2.65, h: 1.7, margin: 0, valign: 'middle', fit: 'shrink' });
+                    const rows = [tableHeader(['', text('รุ่น', 'Model'), text('ยอด', 'Output'), text('สัดส่วน', 'Share'), 'PCS/hr'])];
+                    rows[0][1].options.align = 'left';
+                    const listed = insights.models.slice(0, slices.length > 7 ? 7 : slices.length);
+                    listed.forEach((m, i) => rows.push([
+                        { text: '', options: { fill: { color: palette[i].slice(1) } } },
+                        { text: m.model, options: { bold: true } },
+                        { text: fmt(m.qty), options: { align: 'right' } },
+                        { text: `${m.share.toFixed(1)}%`, options: { align: 'right' } },
+                        { text: fmt(m.speed), options: { align: 'right' } }
+                    ]));
+                    if (slices.length > listed.length) {
+                        const other = slices[slices.length - 1];
+                        rows.push([
+                            { text: '', options: { fill: { color: palette[7].slice(1) } } },
+                            { text: other.label, options: { color: C.sub } },
+                            { text: fmt(other.qty), options: { align: 'right', color: C.sub } },
+                            { text: `${other.share.toFixed(1)}%`, options: { align: 'right', color: C.sub } },
+                            { text: '', options: {} }
+                        ]);
+                    }
+                    page.addTable(rows, { x: 7.95, y: 3.35, w: 4.8, colW: [0.22, 2.08, 0.95, 0.8, 0.75], fontSize: 10, color: C.text,
+                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.27, autoPage: false });
+                    addTakeaway(page, [trendTakeaway, insights.takeaways.models].filter(Boolean).join(' · '));
+                    addFootnote(page, `${periodNote} · ${text('PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน', 'PCS/hr = output ÷ hours in which the model was scanned')}`);
+                });
                 if (trends.hour && trends.hour.labels.length) {
                     addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
                 }
