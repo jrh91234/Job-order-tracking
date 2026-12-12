@@ -1165,7 +1165,7 @@
                 กดปุ่มด้านล่างแล้วไฟล์จะถูกดาวน์โหลดลงเครื่องให้อัตโนมัติ
                 ครั้งแรกอาจใช้เวลาสักครู่เพราะระบบต้องโหลดตัวสร้างเอกสารก่อน ครั้งถัดไปจะเร็วขึ้น ·
                 ไฟล์ Excel ใช้หัวข้อชุดเดียวกับ PDF แยกหัวข้อละ 1 ชีต (กราฟจะส่งออกเป็นตัวเลขแทนรูป) ·
-                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, สัดส่วนรุ่น, Pareto Downtime, กราฟแนวโน้ม และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
+                PowerPoint มีหน้าปก, KPI, สรุปผู้บริหาร, เปรียบเทียบไลน์, สัดส่วนรุ่น, Pareto Downtime, กราฟแนวโน้มยอดผลิตและประสิทธิภาพ และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน
             </div>
             </div>
 
@@ -11598,6 +11598,13 @@ function doPost(e) {
         // One-line reading of a trend chunk, shown under each trend chart.
         function powerPointTrendTakeaway(trend, kind, english, target) {
             const t = (th, en) => english ? en : th;
+            if (kind === 'combined') {
+                const output = powerPointTrendTakeaway(trend, 'output', english, target);
+                const eef = trend.eef ? trend.eef.filter(v => v !== null) : [];
+                if (!eef.length) return output;
+                const avg = eef.reduce((s, v) => s + v, 0) / eef.length;
+                return `${output} · ${t(`%EEF เฉลี่ย ${Math.round(avg)}%`, `average %EEF ${Math.round(avg)}%`)}`;
+            }
             if (kind === 'eef') {
                 const values = trend.eef.map((v, i) => ({ v, label: trend.labels[i] })).filter(p => p.v !== null);
                 if (!values.length) return '';
@@ -11620,34 +11627,45 @@ function doPost(e) {
             return parts.join(' · ');
         }
 
+        // kind: 'output' (bars + target), 'eef' (line only) or 'combined' (bars + target on the
+        // left axis, %EEF line on a right axis) so output and efficiency read on one slide.
         function powerPointChartImage(trend, kind, english) {
             const canvas = document.createElement('canvas');
             canvas.width = 1600;
             canvas.height = 610;
             const isEef = kind === 'eef';
-            const datasets = isEef ? [{
+            const combined = kind === 'combined';
+            const eefLine = {
                 type: 'line', label: '%EEF', data: trend.eef, borderColor: '#7c3aed',
-                backgroundColor: '#7c3aed', borderWidth: 4, pointRadius: 5, spanGaps: true
-            }] : [{
+                backgroundColor: '#7c3aed', borderWidth: 4, pointRadius: 5, spanGaps: true,
+                yAxisID: combined ? 'y1' : 'y', order: 0
+            };
+            const datasets = isEef ? [eefLine] : [{
                 type: 'bar', label: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', data: trend.actual,
                 backgroundColor: '#4f46e5', borderRadius: 4, order: 2
             }, {
                 type: 'line', label: english ? 'Target (PCS)' : 'เป้าหมาย (PCS)', data: trend.target,
                 borderColor: '#ef4444', backgroundColor: '#ef4444', borderWidth: 4,
                 borderDash: [8, 6], pointRadius: 4, order: 1
-            }];
+            }].concat(combined ? [eefLine] : []);
+            const tickFont = { family: 'Prompt', size: 18 };
+            const scales = {
+                x: { ticks: { autoSkip: false, maxRotation: 0, font: tickFont }, grid: { display: false } },
+                y: { beginAtZero: true, suggestedMax: isEef ? 120 : undefined,
+                    ticks: { font: tickFont, callback: value => isEef ? `${value}%` : Number(value).toLocaleString() },
+                    grid: { color: '#e2e8f0' } }
+            };
+            if (combined) {
+                scales.y1 = { beginAtZero: true, suggestedMax: 120, position: 'right',
+                    ticks: { font: tickFont, color: '#7c3aed', callback: value => `${value}%` }, grid: { display: false } };
+            }
             const chart = new Chart(canvas.getContext('2d'), {
                 type: 'bar', data: { labels: trend.labels, datasets },
                 options: {
                     responsive: false, animation: false, devicePixelRatio: 1,
-                    plugins: { legend: { labels: { font: { family: 'Prompt', size: 22 }, boxWidth: 32 } }, tooltip: { enabled: false } },
+                    plugins: { legend: { labels: { font: { family: 'Prompt', size: 22 }, boxWidth: 32, sort: (a, b) => a.datasetIndex - b.datasetIndex } }, tooltip: { enabled: false } },
                     layout: { padding: { top: 10, right: 20, bottom: 5, left: 10 } },
-                    scales: {
-                        x: { ticks: { autoSkip: false, maxRotation: 0, font: { family: 'Prompt', size: 18 } }, grid: { display: false } },
-                        y: { beginAtZero: true, suggestedMax: isEef ? 120 : undefined,
-                            ticks: { font: { family: 'Prompt', size: 18 }, callback: value => isEef ? `${value}%` : Number(value).toLocaleString() },
-                            grid: { color: '#e2e8f0' } }
-                    }
+                    scales
                 }
             });
             const image = canvas.toDataURL('image/png');
@@ -11965,10 +11983,12 @@ function doPost(e) {
                         addFootnote(page, footnote);
                     });
                 };
-                addTrendSlides(trends.period, 'output', `${text('แนวโน้มยอดผลิต', 'Output trend')} ${periodNames[period]}`, text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · เป้าหมายตามกราฟบนหน้าจอ · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Targets follow the dashboard. Daily views over 31 days show only dates with scans.'));
-                if (trends.period.eef.some(value => value !== null)) {
-                    addTrendSlides(trends.period, 'eef', `${text('แนวโน้มประสิทธิภาพ', 'Efficiency trend')} ${periodNames[period]}`, text('%EEF = ยอดจริง ÷ เป้าหมาย เฉพาะชั่วโมงที่จบแล้วตามกราฟบนหน้าจอ · ช่วงที่ไม่มีค่าไม่แสดงจุด', '%EEF = actual / target for completed hours, as on the dashboard. Periods without a value have no point.'));
-                }
+                // Output and %EEF share one slide: bars + target on the left axis, %EEF on the right.
+                const periodHasEef = trends.period.eef.some(value => value !== null);
+                addTrendSlides(trends.period, periodHasEef ? 'combined' : 'output',
+                    `${periodHasEef ? text('แนวโน้มยอดผลิตและประสิทธิภาพ', 'Output and efficiency trend') : text('แนวโน้มยอดผลิต', 'Output trend')} ${periodNames[period]}`,
+                    text('ยอดจริงรวมทุกรุ่น/กรุ๊ป · เป้าหมายตามกราฟบนหน้าจอ · มุมมองรายวันช่วงเกิน 31 วันแสดงเฉพาะวันที่มีสแกน', 'Actual output combines all models/groups. Targets follow the dashboard. Daily views over 31 days show only dates with scans.')
+                    + (periodHasEef ? text(' · %EEF (แกนขวา) = ยอดจริง ÷ เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว ช่วงที่ไม่มีค่าไม่แสดงจุด', ' · %EEF (right axis) = actual / target for completed hours; periods without a value have no point.') : ''));
                 if (trends.hour && trends.hour.labels.length) {
                     addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
                 }

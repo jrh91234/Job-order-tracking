@@ -1340,4 +1340,8 @@ window.I18N_DICT = {
     "ไลน์ที่ต่ำกว่าเป้า": ["Lines below the target", "低于目标的产线"],
     "ไลน์ที่ต่ำสุด": ["Lowest line", "最低产线"],
     "ไลน์ที่ผลิต": ["Lines running", "生产产线"],
+    "กราฟแนวโน้มยอดผลิตและประสิทธิภาพ และประเด็นที่ต้องติดตาม โดยไม่ใช้รายการหัวข้อด้านบน": ["output and efficiency trend charts and points to follow up, without using the section list above", "产量与效率趋势图和待跟进事项，不使用上方的章节列表"],
+    "เป้าหมาย เฉพาะชั่วโมงที่จบแล้ว ช่วงที่ไม่มีค่าไม่แสดงจุด": ["target for completed hours; periods without a value have no point", "目标，仅计已完成的小时；无数值的时段不显示点"],
+    "แกนขวา": ["right axis", "右轴"],
+    "แนวโน้มยอดผลิตและประสิทธิภาพ": ["Output and efficiency trend", "产量与效率趋势"],
 };
