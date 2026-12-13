@@ -11576,6 +11576,13 @@ function doPost(e) {
                     return { ...g, share: totalLost > 0 ? g.minutes / totalLost * 100 : 0, cumulative: totalLost > 0 ? cumulative / totalLost * 100 : 0 };
                 });
             const downtimeEvents = (downtime.byCategory || []).reduce((s, g) => s + (Number(g.count) || 0), 0);
+            // Working days = production dates with OK scans. Spreading lost time over them shows how much
+            // each cause costs on a normal day, so ranges of different length can be compared.
+            const workDays = Math.max(0, Math.round(Number(input.workDays) || 0));
+            const perDay = value => workDays > 0 ? value / workDays : null;
+            pareto.forEach(g => { g.minPerDay = perDay(g.minutes); g.eventsPerDay = perDay(g.count); });
+            const downtimePerDay = perDay(totalLost);
+            const eventsPerDay = perDay(downtimeEvents);
             // The "vital few": causes up to and including the one that crosses 80% of lost time.
             const vitalFew = [];
             for (const g of pareto) { vitalFew.push(g); if (g.cumulative >= 80) break; }
@@ -11611,11 +11618,12 @@ function doPost(e) {
                     : '',
                 pareto: vitalFew.length
                     ? t(`${vitalFew.length} สาเหตุแรก (${vitalFew.map(g => g.label).join(', ')}) คิดเป็น ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% ของเวลาที่เสีย`, `The top ${vitalFew.length} cause${vitalFew.length > 1 ? 's' : ''} (${vitalFew.map(g => g.label).join(', ')}) account for ${vitalFew[vitalFew.length - 1].cumulative.toFixed(0)}% of lost time`)
+                        + (downtimePerDay === null ? '' : t(` · เฉลี่ย ${fmt(downtimePerDay)} นาที/วันทำงาน`, ` · ${fmt(downtimePerDay)} min per working day`))
                     : ''
             };
 
             return { target, lines, showLines, bestLine, worstLine, linesBelow, models, modelSlices, mix, worstHour, bestHour,
-                pareto, totalLost, downtimeEvents, summary, followUps, takeaways };
+                pareto, totalLost, downtimeEvents, workDays, downtimePerDay, eventsPerDay, summary, followUps, takeaways };
         }
 
         // One-line reading of a trend chunk, shown under each trend chart.
@@ -12001,7 +12009,8 @@ function doPost(e) {
                 groups: Object.entries(groupStats).map(([group, g]) => ({ group, qty: g.qty, hours: g.hours.size })),
                 hours: trends.hour ? { labels: trends.hour.labels, actual: trends.hour.actual, target: trends.hour.target,
                     completed: lastHourlySummary && lastHourlySummary.completed ? lastHourlySummary.completed.slice() : [] } : null,
-                downtime
+                downtime,
+                workDays: new Set(filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => s.prodDate)).size
             });
 
             closeExportModal();
@@ -12173,17 +12182,23 @@ function doPost(e) {
                             catAxes: [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
                         }
                     }, { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
-                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), '%'])];
+                    const one = n => n === null ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), '%'])];
                     items.forEach(g => rows.push([
                         { text: g.label },
                         { text: fmt(g.count), options: { align: 'right' } },
                         { text: fmt(g.minutes), options: { align: 'right', bold: true, color: C.bad } },
+                        { text: one(g.minPerDay), options: { align: 'right' } },
                         { text: `${g.share.toFixed(0)}%`, options: { align: 'right' } }
                     ]));
-                    page.addTable(rows, { x: 8.85, y: 1.35, w: 3.9, colW: [1.7, 0.8, 0.75, 0.65], fontSize: 10, color: C.text,
+                    page.addTable(rows, { x: 8.8, y: 1.35, w: 4.1, colW: [1.5, 0.65, 0.7, 0.75, 0.5], fontSize: 10, color: C.text,
                         border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.34, autoPage: false });
                     addTakeaway(page, insights.takeaways.pareto);
-                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.) · ตัวเลขชุดเดียวกับรายงาน PDF/Excel · เปลี่ยนรุ่นคิดจากช่วงสแกน`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h) · same figures as the PDF/Excel report · changeovers are measured from scans`));
+                    const dayNote = insights.workDays > 0
+                        ? text(` · วันทำงาน ${fmt(insights.workDays)} วัน (วันที่มีสแกน OK) · เฉลี่ย ${fmt(insights.downtimePerDay)} นาที/วัน (${(insights.downtimePerDay / 60).toFixed(1)} ชม.) · ${one(insights.eventsPerDay)} ครั้ง/วัน`,
+                            ` · ${fmt(insights.workDays)} working days (dates with OK scans) · ${fmt(insights.downtimePerDay)} min/day (${(insights.downtimePerDay / 60).toFixed(1)} h) · ${one(insights.eventsPerDay)} events/day`)
+                        : '';
+                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.)${dayNote} · ตัวเลขชุดเดียวกับรายงาน PDF/Excel · เปลี่ยนรุ่นคิดจากช่วงสแกน`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h)${dayNote} · same figures as the PDF/Excel report · changeovers are measured from scans`));
                 }
 
                 // ---- Trends ----
