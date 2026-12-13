@@ -11803,77 +11803,76 @@ function doPost(e) {
 
         // Native chart for the manpower slide: average people per day (bars, light → dark by value)
         // and output per man-hour (line, right axis).
-        // Downtime per working day in each trend period, split into the biggest causes, so ranges with a
-        // different number of working days compare fairly. records: computeIncidentDowntime().records;
-        // workDates: production dates with OK scans. change < 0 = less downtime per day = improving.
+        // Average minutes lost per downtime event in each trend period, for the biggest causes and overall.
+        // Only events that lost time count, so records that could not be timed do not pull the average down.
+        // records: computeIncidentDowntime().records; workDates: production dates with OK scans (for min/day).
+        // change < 0 = each event costs less time = improving.
         function summarizePowerPointDowntimeTrend(records, workDates, labels, labelOf, opts = {}) {
             const topN = opts.topN || 3;
             const othersLabel = opts.othersLabel || 'Others';
             const causeOf = r => (r.incident && (r.incident.categoryText || r.incident.category)) || othersLabel;
-            const buckets = new Map(labels.map(label => [label, { days: new Set(), minutes: 0, events: 0, byCause: new Map() }]));
+            const empty = () => ({ minutes: 0, events: 0 });
+            const buckets = new Map(labels.map(label => [label, { days: new Set(), ...empty(), byCause: new Map() }]));
             (workDates || []).forEach(date => { const b = buckets.get(labelOf(date)); if (b) b.days.add(date); });
             const causeTotals = new Map();
             (records || []).forEach(r => {
-                const b = buckets.get(labelOf(r.prodDate));
-                if (!b) return;
-                b.events += 1;
                 const min = Number(r.lostMin) || 0;
                 if (min <= 0) return;
+                const b = buckets.get(labelOf(r.prodDate));
+                if (!b) return;
                 const cause = causeOf(r);
                 b.minutes += min;
-                b.byCause.set(cause, (b.byCause.get(cause) || 0) + min);
+                b.events += 1;
+                const c = b.byCause.get(cause) || empty();
+                c.minutes += min;
+                c.events += 1;
+                b.byCause.set(cause, c);
                 causeTotals.set(cause, (causeTotals.get(cause) || 0) + min);
             });
             const ranked = Array.from(causeTotals.entries()).sort((a, b) => b[1] - a[1]).map(([cause]) => cause);
             const causes = ranked.length > topN + 1 ? ranked.slice(0, topN) : ranked;
             const hasOthers = ranked.length > causes.length;
+            const avg = g => g && g.events > 0 ? g.minutes / g.events : null;
             const items = labels.map(label => {
                 const b = buckets.get(label);
-                const days = b.days.size;
-                const perDay = v => days > 0 ? v / days : null;
-                const shown = causes.reduce((sum, c) => sum + (b.byCause.get(c) || 0), 0);
-                return { label, days, minutes: b.minutes, events: b.events,
-                    minPerDay: perDay(b.minutes), eventsPerDay: perDay(b.events),
-                    byCause: causes.map(c => perDay(b.byCause.get(c) || 0)),
-                    othersPerDay: hasOthers ? perDay(b.minutes - shown) : null };
+                const others = empty();
+                b.byCause.forEach((g, cause) => { if (!causes.includes(cause)) { others.minutes += g.minutes; others.events += g.events; } });
+                return { label, days: b.days.size, minutes: b.minutes, events: b.events,
+                    avgMin: avg(b), minPerDay: b.days.size > 0 ? b.minutes / b.days.size : null,
+                    byCause: causes.map(c => avg(b.byCause.get(c))),
+                    othersAvg: hasOthers ? avg(others) : null };
             });
-            const filled = items.filter(i => i.days > 0);
+            const filled = items.filter(i => i.events > 0);
             const first = filled.length > 1 ? filled[0] : null;
             const last = filled.length > 1 ? filled[filled.length - 1] : null;
-            const change = first && last && first.minPerDay > 0 ? (last.minPerDay - first.minPerDay) / first.minPerDay * 100 : null;
-            const totalDays = filled.reduce((sum, i) => sum + i.days, 0);
-            const average = totalDays ? filled.reduce((sum, i) => sum + i.minutes, 0) / totalDays : null;
-            return { items, causes, hasOthers, othersLabel, first, last, change, average,
-                hasData: filled.length > 0 && items.some(i => i.minutes > 0) };
+            const change = first && last && first.avgMin > 0 ? (last.avgMin - first.avgMin) / first.avgMin * 100 : null;
+            const totalEvents = filled.reduce((sum, i) => sum + i.events, 0);
+            const average = totalEvents ? filled.reduce((sum, i) => sum + i.minutes, 0) / totalEvents : null;
+            return { items, causes, hasOthers, othersLabel, first, last, change, average, hasData: filled.length > 0 };
         }
 
         function powerPointDowntimeTrendChartSpec(trend, items, english) {
             const font = 'Sarabun';
             const labels = items.map(i => i.label);
-            const round = v => v === null ? 0 : Math.round(v * 10) / 10;
+            const round = v => v === null || v === undefined ? null : Math.round(v * 10) / 10;
             const causeColors = ['DC2626', 'F97316', 'EAB308', '8B5CF6'];
             const series = trend.causes.map((cause, c) => ({ name: cause, labels, values: items.map(i => round(i.byCause[c])) }));
-            if (trend.hasOthers) series.push({ name: trend.othersLabel, labels, values: items.map(i => round(i.othersPerDay)) });
+            if (trend.hasOthers) series.push({ name: trend.othersLabel, labels, values: items.map(i => round(i.othersAvg)) });
             const colors = trend.causes.map((_, c) => causeColors[c % causeColors.length]).concat(trend.hasOthers ? ['94A3B8'] : []);
             return {
                 types: [
-                    { type: 'bar', data: series, options: { chartColors: colors, barGrouping: 'stacked', barGapWidthPct: 45 } },
-                    { type: 'line', data: [{ name: english ? 'Events / day' : 'ครั้ง/วัน', labels,
-                        values: items.map(i => i.eventsPerDay === null ? null : Math.round(i.eventsPerDay * 10) / 10) }],
-                    options: { chartColors: ['1E1B4B'], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 7,
-                        lineDataSymbolLineColor: 'FFFFFF', secondaryValAxis: true, secondaryCatAxis: true } }
+                    { type: 'bar', data: series, options: { chartColors: colors, barGrouping: 'clustered', barGapWidthPct: 60 } },
+                    { type: 'line', data: [{ name: english ? 'All causes (avg)' : 'เฉลี่ยทุกสาเหตุ', labels, values: items.map(i => round(i.avgMin)) }],
+                        options: { chartColors: ['1E1B4B'], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 8, lineDataSymbolLineColor: 'FFFFFF',
+                            showValue: true, dataLabelPosition: 't', dataLabelFormatCode: '#,##0.0', dataLabelFontSize: 10, dataLabelFontFace: font, dataLabelColor: '1E1B4B' } }
                 ],
                 options: {
                     barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 10, legendFontFace: font, legendColor: '334155',
                     displayBlanksAs: 'gap', lineDataSymbolLineSize: 1.5,
-                    valAxes: [
-                        { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font, valAxisLabelColor: '475569',
-                            valGridLine: { color: 'E2E8F0', size: 0.5 }, showValAxisTitle: true,
-                            valAxisTitle: english ? 'min / working day' : 'นาที/วันทำงาน', valAxisTitleFontSize: 10, valAxisTitleFontFace: font },
-                        { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0.0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font,
-                            valAxisLabelColor: '1E1B4B', valGridLine: { style: 'none' } }
-                    ],
-                    catAxes: [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }]
+                    catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569', catGridLine: { style: 'none' },
+                    valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: font, valAxisLabelColor: '475569',
+                    valGridLine: { color: 'E2E8F0', size: 0.5 }, showValAxisTitle: true,
+                    valAxisTitle: english ? 'min / event' : 'นาที/ครั้ง', valAxisTitleFontSize: 10, valAxisTitleFontFace: font
                 }
             };
         }
@@ -12282,42 +12281,43 @@ function doPost(e) {
                 // ---- Trends ----
                 const periodNames = { day: text('รายวัน', 'Daily'), month: text('รายเดือน', 'Monthly'), quarter: text('รายไตรมาส', 'Quarterly'), year: text('รายปี', 'Yearly') };
 
-                // ---- Downtime trend per working day ----
+                // ---- Average downtime per event ----
                 if (downtimeTrend.hasData) {
                     const one = n => n === null || n === undefined ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
                     const dtChunks = [];
                     for (let i = 0; i < downtimeTrend.items.length; i += 12) dtChunks.push(downtimeTrend.items.slice(i, i + 12));
                     dtChunks.forEach((chunk, index) => {
-                        const page = addPage(`${text('แนวโน้ม Downtime ต่อวันทำงาน', 'Downtime trend per working day')} ${periodNames[period]}${dtChunks.length > 1 ? ` (${index + 1}/${dtChunks.length})` : ''}`);
+                        const page = addPage(`${text('เวลา Downtime เฉลี่ยต่อครั้ง', 'Average downtime per event')} ${periodNames[period]}${dtChunks.length > 1 ? ` (${index + 1}/${dtChunks.length})` : ''}`);
                         addPowerPointChart(page, powerPointDowntimeTrendChartSpec(downtimeTrend, chunk, english), { x: 0.4, y: 1.25, w: 7.6, h: 4.6 });
-                        const rows = [tableHeader([text('ช่วง', 'Period'), text('วัน', 'Days'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), text('ครั้ง/วัน', 'Events/day')])];
+                        const rows = [tableHeader([text('ช่วง', 'Period'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/ครั้ง', 'Min/event'), text('นาที/วัน', 'Min/day')])];
                         chunk.forEach(item => rows.push([
                             { text: item.label, options: { bold: true } },
-                            { text: item.days ? String(item.days) : '-', options: { align: 'right' } },
-                            { text: fmt(item.minutes), options: { align: 'right' } },
-                            { text: one(item.minPerDay), options: { align: 'right', bold: true, color: C.bad } },
-                            { text: one(item.eventsPerDay), options: { align: 'right' } }
+                            { text: item.events ? fmt(item.events) : '-', options: { align: 'right' } },
+                            { text: item.events ? fmt(item.minutes) : '-', options: { align: 'right' } },
+                            { text: one(item.avgMin), options: { align: 'right', bold: true, color: C.bad } },
+                            { text: one(item.minPerDay), options: { align: 'right' } }
                         ]));
-                        page.addTable(rows, { x: 8.15, y: 1.35, w: 4.7, colW: [1.1, 0.6, 0.9, 1.0, 1.1], fontSize: 10, color: C.text,
+                        page.addTable(rows, { x: 8.15, y: 1.35, w: 4.7, colW: [1.1, 0.75, 0.85, 1.0, 1.0], fontSize: 10, color: C.text,
                             border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.3, autoPage: false });
                         const t = downtimeTrend;
                         let message;
                         if (t.change === null) {
-                            message = text(`เฉลี่ย ${one(t.average)} นาที/วันทำงาน · ยังมีข้อมูลช่วงเดียว จึงยังเทียบแนวโน้มไม่ได้`,
-                                `Average ${one(t.average)} min per working day · only one period so far, so there is no trend to compare yet`);
+                            message = text(`เฉลี่ย ${one(t.average)} นาทีต่อครั้ง · ยังมีข้อมูลช่วงเดียว จึงยังเทียบแนวโน้มไม่ได้`,
+                                `Average ${one(t.average)} min per event · only one period so far, so there is no trend to compare yet`);
                         } else {
                             const pctText = `${Math.abs(Math.round(t.change))}%`;
                             const verdict = t.change <= -5 ? text(`ลดลง ${pctText} — ดีขึ้น`, `down ${pctText} — improving`)
                                 : t.change >= 5 ? text(`เพิ่มขึ้น ${pctText} — แย่ลง`, `up ${pctText} — getting worse`)
                                 : text(`ใกล้เคียงเดิม (${t.change > 0 ? '+' : ''}${Math.round(t.change)}%)`, `about the same (${t.change > 0 ? '+' : ''}${Math.round(t.change)}%)`);
-                            message = text(`Downtime ต่อวันทำงาน ${t.first.label} ${one(t.first.minPerDay)} → ${t.last.label} ${one(t.last.minPerDay)} นาที: ${verdict} · เฉลี่ยทั้งช่วง ${one(t.average)} นาที/วัน`,
-                                `Downtime per working day ${t.first.label} ${one(t.first.minPerDay)} → ${t.last.label} ${one(t.last.minPerDay)} min: ${verdict} · overall ${one(t.average)} min/day`);
+                            message = text(`เวลาเสียเฉลี่ยต่อครั้ง ${t.first.label} ${one(t.first.avgMin)} → ${t.last.label} ${one(t.last.avgMin)} นาที: ${verdict} · เฉลี่ยทั้งช่วง ${one(t.average)} นาที/ครั้ง`,
+                                `Average time lost per event ${t.first.label} ${one(t.first.avgMin)} → ${t.last.label} ${one(t.last.avgMin)} min: ${verdict} · overall ${one(t.average)} min/event`);
                         }
                         addTakeaway(page, message);
-                        addFootnote(page, text('นาที/วัน = Downtime รวมในช่วง ÷ วันทำงาน (วันที่มีสแกน OK) · แท่งแยกตาม 3 สาเหตุหลัก ที่เหลือรวมเป็นอื่น ๆ · เส้น = จำนวนครั้งต่อวัน (แกนขวา) · เทียบช่วงแรกกับช่วงล่าสุดที่มีวันทำงาน ช่วงล่าสุดอาจยังไม่ครบเดือน',
-                            'Min/day = downtime in the period ÷ working days (dates with OK scans) · bars split by the top 3 causes, the rest as Others · line = events per day (right axis) · compares the first and latest periods with working days; the latest may be partial'));
+                        addFootnote(page, text('นาที/ครั้ง = Downtime รวม ÷ จำนวนครั้ง นับเฉพาะครั้งที่มีเวลาเสีย · แท่งแยกตาม 3 สาเหตุหลัก ที่เหลือรวมเป็นอื่น ๆ · เส้น = เฉลี่ยทุกสาเหตุ · นาที/วัน = Downtime รวม ÷ วันทำงาน (วันที่มีสแกน OK) · เทียบช่วงแรกกับช่วงล่าสุด',
+                            'Min/event = total downtime ÷ events that lost time · bars split by the top 3 causes, the rest as Others · line = all causes · Min/day = total downtime ÷ working days (dates with OK scans) · compares the first and latest periods'));
                     });
                 }
+
                 const addTrendSlides = (data, kind, title, footnote, size) => {
                     const chunks = splitPowerPointTrend(data, size);
                     chunks.forEach((chunk, index) => {
