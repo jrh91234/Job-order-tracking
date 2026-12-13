@@ -11833,8 +11833,10 @@ function doPost(e) {
                 causeTotals.set(cause, (causeTotals.get(cause) || 0) + min);
             });
             const ranked = Array.from(causeTotals.entries()).sort((a, b) => b[1] - a[1]).map(([cause]) => cause);
-            const causes = ranked.length > topN + 1 ? ranked.slice(0, topN) : ranked;
-            const hasOthers = ranked.length > causes.length;
+            // opts.causes: show just these causes (e.g. the Pareto vital few) with no Others bar.
+            const causes = Array.isArray(opts.causes) ? opts.causes.filter(c => causeTotals.has(c))
+                : ranked.length > topN + 1 ? ranked.slice(0, topN) : ranked;
+            const hasOthers = !Array.isArray(opts.causes) && ranked.length > causes.length;
             const avg = g => g && g.events > 0 ? g.minutes / g.events : null;
             const items = labels.map(label => {
                 const b = buckets.get(label);
@@ -12075,9 +12077,6 @@ function doPost(e) {
             } catch (err) {
                 console.warn('PowerPoint: downtime summary unavailable', err);
             }
-            const downtimeTrend = summarizePowerPointDowntimeTrend(downtime.records || [],
-                Array.from(new Set(filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => s.prodDate))),
-                trends.period.labels, periodLabelOf, { othersLabel: english ? 'Others' : 'อื่น ๆ (รวม)' });
             const insights = buildPowerPointInsights({
                 english,
                 effTarget: REPORT_EFF_TARGET,
@@ -12092,6 +12091,12 @@ function doPost(e) {
                 downtime,
                 workDays: new Set(filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => s.prodDate)).size
             });
+            // Trend bars = the Pareto "vital few" (causes up to 80% of lost time); the line still covers all causes.
+            const vitalCauses = [];
+            for (const g of insights.pareto) { vitalCauses.push(g.label); if (g.cumulative >= 80) break; }
+            const downtimeTrend = summarizePowerPointDowntimeTrend(downtime.records || [],
+                Array.from(new Set(filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => s.prodDate))),
+                trends.period.labels, periodLabelOf, { causes: vitalCauses });
 
             closeExportModal();
             Swal.fire({ title: 'กำลังสร้าง PowerPoint', text: 'กำลังจัดเตรียมกราฟและสไลด์', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -12268,7 +12273,7 @@ function doPost(e) {
                             ],
                             catAxes: [{ catAxisLabelFontSize: axisFont, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
                         }
-                    }, trend ? { x: 0.35, y: 1.1, w: 6.45, h: 2.6 } : { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
+                    }, trend ? { x: 0.35, y: 1.1, w: 6.45, h: 2.4 } : { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
                     // Min/event per cause matches the trend below (only events that lost time).
                     const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), text('นาที/ครั้ง', 'Min/event'), '%'])];
                     items.forEach(g => rows.push([
@@ -12289,7 +12294,7 @@ function doPost(e) {
                         // A slide holds at most 12 periods; longer ranges show the latest 12.
                         const shown = trend.items.slice(-12);
                         addPowerPointChart(page, powerPointDowntimeTrendChartSpec(trend, shown, english), {
-                            x: 0.35, y: 3.7, w: 12.55, h: 2.25, legendPos: 'r', legendFontSize: 9, showTitle: true, titleFontSize: 11, titleFontFace: 'Sarabun', titleColor: '1E293B',
+                            x: 0.35, y: 3.6, w: 12.55, h: 2.35, legendPos: 'r', legendFontSize: 9, showTitle: true, titleFontSize: 11, titleFontFace: 'Sarabun', titleColor: '1E293B',
                             title: `${text('เวลา Downtime เฉลี่ยต่อครั้ง', 'Average downtime per event')} ${periodNames[period]}`
                         });
                         if (trend.change === null) {
@@ -12309,10 +12314,17 @@ function doPost(e) {
                             ` · ${fmt(insights.workDays)} working days (dates with OK scans) · ${fmt(insights.downtimePerDay)} min/day (${(insights.downtimePerDay / 60).toFixed(1)} h) · ${one(insights.eventsPerDay)} events/day`)
                         : '';
                     const trendNote = trend
-                        ? text(' · นาที/ครั้ง นับเฉพาะครั้งที่มีเวลาเสีย · กราฟด้านล่างแยก 3 สาเหตุหลักกับอื่น ๆ ส่วนเส้นคือค่าเฉลี่ยทุกสาเหตุ',
-                            ' · Min/event counts events that lost time · lower chart: bars = top 3 causes + Others, line = all causes')
+                        ? text(' · นาที/ครั้ง นับเฉพาะครั้งที่มีเวลาเสีย · กราฟด้านล่างแสดงสาเหตุหลักที่รวมกันถึง 80% ของเวลาที่เสีย ส่วนเส้นคือค่าเฉลี่ยทุกสาเหตุ',
+                            ' · Min/event counts events that lost time · lower chart: bars = causes making up 80% of lost time, line = all causes')
                         : '';
-                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.)${dayNote}${trendNote} · ตัวเลขชุดเดียวกับรายงาน PDF/Excel`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h)${dayNote}${trendNote} · same figures as the PDF/Excel report`));
+                    const note = text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.)${dayNote}${trendNote} · ตัวเลขชุดเดียวกับรายงาน PDF/Excel`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h)${dayNote}${trendNote} · same figures as the PDF/Excel report`);
+                    // With the trend, the note sits under the cause table (estimated height: long causes wrap to two lines).
+                    const noteY = 1.15 + 0.26 + items.reduce((h, g) => h + (g.label.length > 30 ? 0.38 : 0.26), 0) + 0.1;
+                    if (trend && noteY <= 3.34) {
+                        page.addText(note, { x: 6.95, y: noteY, w: 5.95, h: Math.min(0.5, 3.62 - noteY), fontSize: 8, color: C.sub, margin: 0, fit: 'shrink', valign: 'top' });
+                    } else {
+                        addFootnote(page, note);
+                    }
                 }
 
                 // ---- Trends ----
