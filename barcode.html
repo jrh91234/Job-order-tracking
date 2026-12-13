@@ -12273,21 +12273,22 @@ function doPost(e) {
                             ],
                             catAxes: [{ catAxisLabelFontSize: axisFont, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
                         }
-                    }, trend ? { x: 0.35, y: 1.1, w: 6.45, h: 2.4 } : { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
+                    }, trend ? { x: 0.35, y: 1.1, w: 6.45, h: 2.4 } : { x: 0.45, y: 1.3, w: 7.7, h: 4.3 });
                     // Min/event per cause matches the trend below (only events that lost time).
-                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), text('นาที/ครั้ง', 'Min/event'), '%'])];
+                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('ครั้ง/วัน', 'Events/day'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), text('นาที/ครั้ง', 'Min/event'), '%'])];
                     items.forEach(g => rows.push([
                         { text: g.label },
                         { text: fmt(g.count), options: { align: 'right' } },
+                        { text: g.eventsPerDay === null ? '-' : g.eventsPerDay.toFixed(2), options: { align: 'right' } },
                         { text: fmt(g.minutes), options: { align: 'right', bold: true, color: C.bad } },
                         { text: one(g.minPerDay), options: { align: 'right' } },
                         { text: one(g.timedCount ? g.minutes / g.timedCount : null), options: { align: 'right' } },
                         { text: `${g.share.toFixed(0)}%`, options: { align: 'right' } }
                     ]));
                     page.addTable(rows, trend
-                        ? { x: 6.95, y: 1.15, w: 5.95, colW: [2.15, 0.65, 0.75, 0.8, 0.95, 0.65], fontSize: 9, color: C.text,
+                        ? { x: 6.95, y: 1.15, w: 5.95, colW: [1.95, 0.55, 0.75, 0.7, 0.7, 0.8, 0.5], fontSize: 9, color: C.text,
                             border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.26, autoPage: false }
-                        : { x: 8.5, y: 1.35, w: 4.4, colW: [1.45, 0.6, 0.65, 0.65, 0.65, 0.4], fontSize: 10, color: C.text,
+                        : { x: 8.3, y: 1.35, w: 4.6, colW: [1.3, 0.5, 0.6, 0.55, 0.6, 0.6, 0.45], fontSize: 10, color: C.text,
                             border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.34, autoPage: false });
                     let trendMessage = '';
                     if (trend) {
