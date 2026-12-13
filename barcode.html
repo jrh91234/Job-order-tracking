@@ -11882,6 +11882,73 @@ function doPost(e) {
             };
         }
 
+        // Why a downtime cause changed: per trend period, how often it happens (events per working day)
+        // and how long each event takes (min per event), next to the model mix (models made, models per
+        // line per day). min/day = events/day × min/event, so comparing the first and latest periods
+        // shows whether a rise comes from more events or from longer ones.
+        // records: computeIncidentDowntime().records; scans: OK scans { prodDate, line, model }.
+        function summarizePowerPointDowntimeDrivers(records, scans, labels, labelOf, causes) {
+            const causeOf = r => (r.incident && (r.incident.categoryText || r.incident.category)) || '';
+            const periods = new Map(labels.map(label => [label, { days: new Set(), models: new Set(), lineDays: new Map(),
+                causes: new Map((causes || []).map(c => [c, { events: 0, minutes: 0 }])) }]));
+            (scans || []).forEach(sc => {
+                const p = periods.get(labelOf(sc.prodDate));
+                if (!p) return;
+                p.days.add(sc.prodDate);
+                if (sc.model) p.models.add(sc.model);
+                if (sc.line && sc.line !== '-' && sc.model) {
+                    const key = `${sc.prodDate}|${sc.line}`;
+                    if (!p.lineDays.has(key)) p.lineDays.set(key, new Set());
+                    p.lineDays.get(key).add(sc.model);
+                }
+            });
+            (records || []).forEach(r => {
+                const min = Number(r.lostMin) || 0;
+                if (min <= 0) return;
+                const p = periods.get(labelOf(r.prodDate));
+                const c = p && p.causes.get(causeOf(r));
+                if (!c) return;
+                c.events += 1;
+                c.minutes += min;
+            });
+            const items = labels.map(label => {
+                const p = periods.get(label);
+                const days = p.days.size;
+                const lineDayModels = Array.from(p.lineDays.values()).map(set => set.size);
+                return { label, days, models: p.models.size,
+                    modelsPerLineDay: lineDayModels.length ? lineDayModels.reduce((a, b) => a + b, 0) / lineDayModels.length : null,
+                    causes: (causes || []).map(cause => {
+                        const c = p.causes.get(cause);
+                        return { cause, events: c.events, minutes: c.minutes,
+                            eventsPerDay: days > 0 ? c.events / days : null,
+                            minPerEvent: c.events > 0 ? c.minutes / c.events : null,
+                            minPerDay: days > 0 ? c.minutes / days : null };
+                    }) };
+            });
+            const pct = (a, b) => a > 0 && b !== null ? (b - a) / a * 100 : null;
+            const withDays = items.filter(i => i.days > 0);
+            const firstP = withDays.length > 1 ? withDays[0] : null;
+            const lastP = withDays.length > 1 ? withDays[withDays.length - 1] : null;
+            const comparisons = (causes || []).map((cause, ci) => {
+                const filled = items.filter(i => i.days > 0 && i.causes[ci].events > 0);
+                if (filled.length < 2) return { cause, first: null, last: null };
+                const first = filled[0], last = filled[filled.length - 1];
+                const a = first.causes[ci], b = last.causes[ci];
+                const freq = b.eventsPerDay / a.eventsPerDay, dur = b.minPerEvent / a.minPerEvent;
+                return { cause, first, last,
+                    minPerDayChange: pct(a.minPerDay, b.minPerDay),
+                    eventsPerDayChange: pct(a.eventsPerDay, b.eventsPerDay),
+                    minPerEventChange: pct(a.minPerEvent, b.minPerEvent),
+                    // The factor that moved min/day more (on a ratio scale) is the main driver.
+                    driver: Math.abs(Math.log(freq)) >= Math.abs(Math.log(dur)) ? 'frequency' : 'duration' };
+            });
+            return { items, causes: causes || [], comparisons,
+                models: firstP && lastP ? { first: firstP, last: lastP,
+                    modelsChange: pct(firstP.models, lastP.models),
+                    perLineDayChange: pct(firstP.modelsPerLineDay, lastP.modelsPerLineDay) } : null,
+                hasData: withDays.length > 0 && items.some(i => i.causes.some(c => c.events > 0)) };
+        }
+
         function powerPointManpowerChartSpec(items, english) {
             const font = 'Sarabun';
             const labels = items.map(i => i.label);
@@ -12097,6 +12164,9 @@ function doPost(e) {
             const downtimeTrend = summarizePowerPointDowntimeTrend(downtime.records || [],
                 Array.from(new Set(filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => s.prodDate))),
                 trends.period.labels, periodLabelOf, { causes: vitalCauses });
+            const downtimeDrivers = summarizePowerPointDowntimeDrivers(downtime.records || [],
+                filteredScans.filter(s => String(s.status).toUpperCase() === 'OK').map(s => ({ prodDate: s.prodDate, line: s.line, model: s.model })),
+                trends.period.labels, periodLabelOf, vitalCauses);
 
             closeExportModal();
             Swal.fire({ title: 'กำลังสร้าง PowerPoint', text: 'กำลังจัดเตรียมกราฟและสไลด์', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -12295,7 +12365,7 @@ function doPost(e) {
                         // A slide holds at most 12 periods; longer ranges show the latest 12.
                         const shown = trend.items.slice(-12);
                         addPowerPointChart(page, powerPointDowntimeTrendChartSpec(trend, shown, english), {
-                            x: 0.35, y: 3.6, w: 12.55, h: 2.35, legendPos: 'r', legendFontSize: 9, showTitle: true, titleFontSize: 11, titleFontFace: 'Sarabun', titleColor: '1E293B',
+                            x: 0.35, y: 3.6, w: 12.55, h: 2.2, legendPos: 'r', legendFontSize: 9, showTitle: true, titleFontSize: 11, titleFontFace: 'Sarabun', titleColor: '1E293B',
                             title: `${text('เวลา Downtime เฉลี่ยต่อครั้ง', 'Average downtime per event')} ${periodNames[period]}`
                         });
                         if (trend.change === null) {
@@ -12326,6 +12396,69 @@ function doPost(e) {
                     } else {
                         addFootnote(page, note);
                     }
+                }
+
+                // ---- What drives the main downtime causes ----
+                if (downtimeDrivers.hasData && downtimeDrivers.causes.length) {
+                    const one = n => n === null || n === undefined ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                    const two = n => n === null || n === undefined ? '-' : n.toFixed(2);
+                    const signed = n => n === null || n === undefined || !Number.isFinite(n) ? '-' : `${n > 0 ? '+' : ''}${Math.round(n)}%`;
+                    const dd = downtimeDrivers;
+                    const causes = dd.causes.slice(0, 3);
+                    const page = addPage(`${text('ทำไม Downtime หลักเปลี่ยนไป', 'What drives the main downtime causes')} ${periodNames[period]}`);
+                    const shortCause = c => c.length > 40 ? c.slice(0, 39) + '…' : c;
+                    const head = { bold: true, color: 'FFFFFF', fill: { color: C.indigo }, align: 'center', valign: 'middle' };
+                    const head2 = { bold: true, color: 'FFFFFF', fill: { color: C.accent }, align: 'right' };
+                    const rows = [
+                        [{ text: text('ช่วง', 'Period'), options: { ...head, align: 'left', rowspan: 2 } },
+                            { text: text('วันทำงาน', 'Days'), options: { ...head, rowspan: 2 } },
+                            { text: text('รุ่นที่ผลิต', 'Models'), options: { ...head, rowspan: 2 } },
+                            { text: text('รุ่น/ไลน์/วัน', 'Models / line-day'), options: { ...head, rowspan: 2 } }]
+                            .concat(causes.map(c => ({ text: shortCause(c), options: { ...head, colspan: 3 } }))),
+                        causes.flatMap(() => [{ text: text('ครั้ง/วัน', 'Events/day'), options: head2 },
+                            { text: text('นาที/ครั้ง', 'Min/event'), options: head2 }, { text: text('นาที/วัน', 'Min/day'), options: head2 }])
+                    ];
+                    dd.items.slice(-12).forEach(item => rows.push([
+                        { text: item.label, options: { bold: true } },
+                        { text: item.days ? String(item.days) : '-', options: { align: 'right' } },
+                        { text: item.days ? String(item.models) : '-', options: { align: 'right' } },
+                        { text: one(item.modelsPerLineDay), options: { align: 'right' } }
+                    ].concat(item.causes.slice(0, causes.length).flatMap(c => [
+                        { text: c.events ? two(c.eventsPerDay) : '-', options: { align: 'right' } },
+                        { text: one(c.minPerEvent), options: { align: 'right' } },
+                        { text: c.events ? one(c.minPerDay) : '-', options: { align: 'right', bold: true, color: C.bad } }
+                    ]))));
+                    const lead = [1.15, 0.75, 0.8, 1.05];
+                    const per = (12.3 - lead.reduce((a, b) => a + b, 0)) / (causes.length * 3);
+                    page.addTable(rows, { x: 0.5, y: 1.2, w: 12.3, colW: lead.concat(causes.flatMap(() => [per, per, per])), fontSize: 10, color: C.text,
+                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.28, autoPage: false });
+                    // Findings: for each cause, whether min/day moved because of more events or longer events.
+                    const lines = [];
+                    if (dd.models) {
+                        lines.push(text(`รุ่นที่ผลิต ${dd.models.first.label} ${dd.models.first.models} รุ่น → ${dd.models.last.label} ${dd.models.last.models} รุ่น (${signed(dd.models.modelsChange)}) · รุ่นต่อไลน์ต่อวัน ${one(dd.models.first.modelsPerLineDay)} → ${one(dd.models.last.modelsPerLineDay)} (${signed(dd.models.perLineDayChange)})`,
+                            `Models made ${dd.models.first.label} ${dd.models.first.models} → ${dd.models.last.label} ${dd.models.last.models} (${signed(dd.models.modelsChange)}) · models per line per day ${one(dd.models.first.modelsPerLineDay)} → ${one(dd.models.last.modelsPerLineDay)} (${signed(dd.models.perLineDayChange)})`));
+                    }
+                    const verdicts = [];
+                    dd.comparisons.slice(0, causes.length).forEach(cmp => {
+                        if (!cmp.first) return;
+                        const a = cmp.first.causes[dd.causes.indexOf(cmp.cause)], b = cmp.last.causes[dd.causes.indexOf(cmp.cause)];
+                        const up = cmp.minPerDayChange !== null && cmp.minPerDayChange > 0;
+                        const why = cmp.driver === 'frequency'
+                            ? (cmp.eventsPerDayChange > 0 ? text('เพราะเกิดบ่อยขึ้น', 'because it happens more often') : text('เพราะเกิดน้อยลง', 'because it happens less often'))
+                            : (cmp.minPerEventChange > 0 ? text('เพราะแต่ละครั้งนานขึ้น', 'because each event takes longer') : text('เพราะแต่ละครั้งสั้นลง', 'because each event is shorter'));
+                        lines.push(text(`${cmp.cause}: นาที/วัน ${one(a.minPerDay)} → ${one(b.minPerDay)} (${signed(cmp.minPerDayChange)}) · ครั้ง/วัน ${two(a.eventsPerDay)} → ${two(b.eventsPerDay)} (${signed(cmp.eventsPerDayChange)}) · นาที/ครั้ง ${one(a.minPerEvent)} → ${one(b.minPerEvent)} (${signed(cmp.minPerEventChange)})`,
+                            `${cmp.cause}: min/day ${one(a.minPerDay)} → ${one(b.minPerDay)} (${signed(cmp.minPerDayChange)}) · events/day ${two(a.eventsPerDay)} → ${two(b.eventsPerDay)} (${signed(cmp.eventsPerDayChange)}) · min/event ${one(a.minPerEvent)} → ${one(b.minPerEvent)} (${signed(cmp.minPerEventChange)})`));
+                        verdicts.push(`${cmp.cause} ${up ? text('เพิ่มขึ้น', 'rose') : text('ลดลง', 'fell')} ${why}`);
+                    });
+                    const tableBottom = 1.2 + 0.28 * (rows.length) + 0.15;
+                    if (lines.length) {
+                        page.addText(lines.map((l, i) => ({ text: l, options: { bullet: true, breakLine: i < lines.length - 1 } })),
+                            { x: 0.6, y: Math.max(tableBottom, 3.0), w: 12.1, h: Math.max(0.6, 5.9 - Math.max(tableBottom, 3.0)), fontSize: 12, color: C.text, valign: 'top', fit: 'shrink', paraSpaceAfter: 4 });
+                    }
+                    addTakeaway(page, verdicts.length ? verdicts.join(' · ')
+                        : text('ยังมีข้อมูลช่วงเดียว จึงยังเทียบไม่ได้ว่าเกิดบ่อยขึ้นหรือนานขึ้น', 'Only one period so far, so there is nothing to compare yet'));
+                    addFootnote(page, text('นาที/วัน = ครั้ง/วัน × นาที/ครั้ง · เทียบช่วงแรกกับช่วงล่าสุดที่มีเหตุการณ์ · สาเหตุหลัก = สาเหตุที่รวมกันถึง 80% ของเวลาที่เสีย · รุ่น/ไลน์/วัน = จำนวนรุ่นเฉลี่ยที่แต่ละไลน์ผลิตในหนึ่งวัน · วันทำงาน = วันที่มีสแกน OK',
+                        'Min/day = events/day × min/event · compares the first and latest periods with events · main causes = those making up 80% of lost time · models / line-day = average number of models a line makes in a day · days = dates with OK scans'));
                 }
 
                 // ---- Trends ----

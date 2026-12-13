@@ -202,4 +202,42 @@ assert.deepEqual(Array.from(vital.causes), ['Changeover', 'Material'], 'only the
 assert.equal(vital.hasOthers, false, 'no Others bar when causes are given');
 assert.equal(vital.items[0].avgMin, 25, 'the all-causes average still counts every cause');
 assert.equal(context.powerPointDowntimeTrendChartSpec(vital, vital.items, true).types[0].data.length, 2);
+// Downtime drivers: frequency (events/day) vs duration (min/event), next to the model mix.
+const drvScans = [
+    { prodDate: '2026-10-01', line: '1', model: 'A' }, { prodDate: '2026-10-01', line: '1', model: 'B' },
+    { prodDate: '2026-10-02', line: '1', model: 'A' },
+    { prodDate: '2026-11-01', line: '1', model: 'A' }, { prodDate: '2026-11-01', line: '1', model: 'B' }, { prodDate: '2026-11-01', line: '1', model: 'C' },
+    { prodDate: '2026-11-02', line: '1', model: 'C' }, { prodDate: '2026-11-02', line: '2', model: 'D' }
+];
+const drvRecords = [
+    dtRec('2026-10-01', 'Changeover', 30), dtRec('2026-10-02', 'Changeover', 30),
+    dtRec('2026-11-01', 'Changeover', 30), dtRec('2026-11-01', 'Changeover', 30), dtRec('2026-11-02', 'Changeover', 30), dtRec('2026-11-02', 'Changeover', 30),
+    dtRec('2026-10-01', 'Material', 10), dtRec('2026-11-01', 'Material', 40), dtRec('2026-11-02', 'Material', 0),
+    dtRec('2026-10-01', 'Repair', 99)
+];
+const drv = context.summarizePowerPointDowntimeDrivers(drvRecords, drvScans, ['Oct', 'Nov', 'Dec'], monthOf, ['Changeover', 'Material']);
+assert.equal(drv.hasData, true);
+const drvOct = drv.items[0], drvNov = drv.items[1];
+assert.equal(drvOct.days, 2);
+assert.equal(drvOct.models, 2);
+assert.equal(drvOct.modelsPerLineDay, 1.5, 'line 1 made 2 models on Oct 1 and 1 on Oct 2');
+assert.equal(drvNov.models, 4);
+assert.equal(Math.round(drvNov.modelsPerLineDay * 100) / 100, 1.67, '3, 1 and 1 models over three line-days');
+assert.equal(drvOct.causes[0].eventsPerDay, 1);
+assert.equal(drvNov.causes[0].eventsPerDay, 2);
+assert.equal(drvNov.causes[0].minPerEvent, 30);
+assert.equal(drvNov.causes[1].events, 1, 'an event that lost no time is not counted');
+assert.equal(drvNov.causes[1].minPerEvent, 40);
+assert.equal(drv.items[2].causes[0].eventsPerDay, null, 'no working days: no figure');
+const coCmp = drv.comparisons[0];
+assert.equal(coCmp.minPerDayChange, 100);
+assert.equal(coCmp.eventsPerDayChange, 100);
+assert.equal(coCmp.minPerEventChange, 0);
+assert.equal(coCmp.driver, 'frequency', 'changeovers rose because they happen more often');
+const matCmp = drv.comparisons[1];
+assert.equal(matCmp.minPerEventChange, 300);
+assert.equal(matCmp.driver, 'duration', 'material shortage rose because each event took longer');
+assert.equal(drv.models.modelsChange, 100);
+assert.equal(context.summarizePowerPointDowntimeDrivers([], drvScans, ['Oct'], monthOf, ['Changeover']).hasData, false);
+assert.equal(context.summarizePowerPointDowntimeDrivers(drvRecords, drvScans, ['Oct'], monthOf, ['Changeover']).comparisons[0].first, null, 'one period: no comparison');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
