@@ -33,4 +33,11 @@ assert.equal(context.splitPowerPointTrend(null).length, 0);
 // Output by hour fits a whole day (24 hours) on one slide instead of splitting it in two.
 const fullDay = { labels: Array.from({ length: 24 }, (_, h) => `${h}:00`), actual: new Array(24).fill(1), target: new Array(24).fill(2) };
 assert.deepEqual(Array.from(context.splitPowerPointTrend(fullDay, 24), c => c.labels.length), [24]);
+// Average output by hour: each hour's total ÷ the days it produced, target alike.
+const avgHour = context.averagePowerPointHourTrend({ labels: ['08:00', '12:00', '13:00'], actual: [300, 0, 50], target: [400, 0, 100], days: [3, 0, 2] });
+assert.deepEqual(Array.from(avgHour.actual), [100, 0, 25]);
+assert.deepEqual(Array.from(avgHour.target), [400 / 3, 0, 50]);
+assert.equal(context.averagePowerPointHourTrend(null), null);
+const snapDays = context.snapshotPowerPointTrends({ hourLabels: ['08:00'], actuals: [6], targets: [9], days: [2] }, null);
+assert.deepEqual(Array.from(snapDays.hour.days), [2], 'snapshot keeps the days behind each hour');
 console.log('PowerPoint trends: actual totals, missing values, pagination and stable snapshots passed');

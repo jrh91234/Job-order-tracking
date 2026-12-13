@@ -3279,6 +3279,8 @@ function doPost(e) {
                 .filter(([key]) => key.split('|')[1] === String(hr))
                 .map(([key, seg]) => ({ date: key.split('|')[0], line: key.split('|').slice(2).join('|'), ...seg }));
 
+            // Production days behind each hour's total, so reports can show the average per day.
+            const hourDayCounts = [];
             const hourlyTargets = hourSequence.map((hr, hrIdx) => {
                 const lineTargets = {};
                 lineTargetsByHour[hrIdx] = lineTargets;
@@ -3291,6 +3293,7 @@ function doPost(e) {
                     const numDates = activeProdDates.length || 1;
                     const fallbackPerDate = dailyAvgCapacity * getDowntimeMultiplier(hr);
                     activeProdDates.forEach(d => { targetByDate[d] += fallbackPerDate; });
+                    hourDayCounts[hrIdx] = activeProdDates.length;
                     return Math.round(fallbackPerDate * numDates);
                 }
                 
@@ -3301,6 +3304,7 @@ function doPost(e) {
                     scansByDate[s.prodDate].push(s);
                 });
                 hourSegments.forEach(seg => { if (!scansByDate[seg.date]) scansByDate[seg.date] = []; });
+                hourDayCounts[hrIdx] = Object.keys(scansByDate).length;
                 
                 let totalTargetForHour = 0;
                 
@@ -3403,6 +3407,7 @@ function doPost(e) {
                 hourLabels: hourLabels.slice(),
                 transferredHours: Array.from(transferredHours),
                 targets: hourlyTargets.slice(),
+                days: hourSequence.map((_, i) => hourDayCounts[i] || 0),
                 actuals: hourSequence.map(hr =>
                     okScans.filter(s => s.hour === hr).reduce((sum, s) => sum + (s.qty || 1), 0)
                 ),
@@ -11452,7 +11457,8 @@ function doPost(e) {
             const hour = hourly ? {
                 labels: hourly.hourLabels.map(label => Array.isArray(label) ? label.join(' ') : String(label)),
                 actual: hourly.actuals.map(number),
-                target: hourly.targets.map(number)
+                target: hourly.targets.map(number),
+                days: (hourly.days || []).map(number)
             } : null;
             let period = null;
             if (daily && daily.data && daily.data.labels && daily.data.datasets) {
@@ -11471,6 +11477,16 @@ function doPost(e) {
                 };
             }
             return { hour, period };
+        }
+
+        // Hourly totals ÷ the production days each hour ran, for actual and target alike.
+        function averagePowerPointHourTrend(hour) {
+            if (!hour) return null;
+            const days = hour.labels.map((_, i) => Number(hour.days && hour.days[i]) || 0);
+            const avg = (values, i) => days[i] > 0 ? (Number(values[i]) || 0) / days[i] : 0;
+            return { labels: hour.labels.slice(), days,
+                actual: hour.labels.map((_, i) => avg(hour.actual, i)),
+                target: hour.labels.map((_, i) => avg(hour.target, i)) };
         }
 
         function splitPowerPointTrend(trend, size = 12) {
@@ -12397,8 +12413,23 @@ function doPost(e) {
                         ? text('กรุ๊ปตามชีต Group ชุดเดียวกับหน้าจอ · PCS/hr = ยอด ÷ จำนวนชั่วโมงที่กรุ๊ปนั้นมีการสแกน', 'Groups follow the Group sheet, as on the dashboard · PCS/hr = output ÷ hours in which the group was scanned')
                         : text('PCS/hr = ยอด ÷ จำนวนชั่วโมงที่รุ่นนั้นมีการสแกน', 'PCS/hr = output ÷ hours in which the model was scanned')}`);
                 });
-                if (trends.hour && trends.hour.labels.length) {
-                    addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'), 24);
+                const hourAvg = averagePowerPointHourTrend(trends.hour);
+                if (hourAvg && hourAvg.labels.length && hourAvg.days.some(d => d > 0)) {
+                    // Average output in each hour of a production day (total ÷ days that hour produced).
+                    const page = addPage(text('ยอดผลิตเฉลี่ยตามชั่วโมง', 'Average output by hour'));
+                    addPowerPointChart(page, powerPointTrendChartSpec(hourAvg, 'output', english), { x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
+                    const points = hourAvg.labels.map((label, i) => ({ label, actual: hourAvg.actual[i], target: hourAvg.target[i] }));
+                    const top = points.reduce((a, b) => b.actual > a.actual ? b : a, points[0]);
+                    const withTarget = points.filter(p => p.target > 0);
+                    const met = withTarget.filter(p => p.actual >= p.target).length;
+                    const total = trends.hour.actual.reduce((sum, v) => sum + (Number(v) || 0), 0);
+                    const parts = [];
+                    if (insights.workDays > 0) parts.push(text(`เฉลี่ยวันละ ${fmt(total / insights.workDays)} ชิ้น (${fmt(insights.workDays)} วันทำงาน)`, `${fmt(total / insights.workDays)} pcs per production day (${fmt(insights.workDays)} days)`));
+                    parts.push(text(`ชั่วโมงสูงสุด ${top.label} เฉลี่ย ${fmt(top.actual)} ชิ้น`, `peak ${top.label} at ${fmt(top.actual)} pcs on average`));
+                    if (withTarget.length) parts.push(text(`ถึงเป้า ${met}/${withTarget.length} ชั่วโมง`, `${met}/${withTarget.length} hours met target`));
+                    addTakeaway(page, parts.join(' · '));
+                    addFootnote(page, text('ค่าเฉลี่ย = ยอดของชั่วโมงนั้นรวมทุกวัน ÷ จำนวนวันที่ชั่วโมงนั้นมีการผลิต · เป้าหมายเฉลี่ยแบบเดียวกัน · ⤵ = ชั่วโมงที่โอนกะ · ชั่วโมงปัจจุบันอาจยังไม่จบ',
+                        'Average = that hour\'s output over all days ÷ days the hour produced · target averaged the same way · ⤵ = shift-transfer hours · the current hour may be incomplete'));
                 }
 
                 // ---- Downtime ----
