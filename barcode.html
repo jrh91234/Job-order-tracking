@@ -11676,6 +11676,8 @@ function doPost(e) {
             const showTarget = opts.showTarget !== false;
             const font = 'Sarabun';
             const labels = trend.labels.slice();
+            // A full day of hours (up to 24 bars) on one slide needs smaller axis labels so they do not overlap.
+            const catFontSize = labels.length > 16 ? 8 : 10;
             const types = [{
                 type: 'bar',
                 data: [{ name: english ? 'Actual (PCS)' : 'ยอดจริง (PCS)', labels, values: trend.actual.map(v => Number(v) || 0) }],
@@ -11701,7 +11703,7 @@ function doPost(e) {
                 valAxisLabelColor: '475569', valGridLine: { color: 'E2E8F0', size: 0.5 } };
             const options = {
                 barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: font, legendColor: '334155',
-                catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569', catGridLine: { style: 'none' },
+                catAxisLabelFontSize: catFontSize, catAxisLabelFontFace: font, catAxisLabelColor: '475569', catGridLine: { style: 'none' },
                 displayBlanksAs: 'gap'
             };
             if (combined) {
@@ -11710,7 +11712,7 @@ function doPost(e) {
                 options.lineDataSymbolLineSize = 1.5;
                 options.valAxes = [pcsAxis, { valAxisMinVal: 0, valAxisMaxVal: 120, valAxisMajorUnit: 20, valAxisLabelFormatCode: '0"%"',
                     valAxisLabelFontSize: 10, valAxisLabelFontFace: font, valAxisLabelColor: hex(POWERPOINT_EEF_COLOR), valGridLine: { style: 'none' } }];
-                options.catAxes = [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }];
+                options.catAxes = [{ catAxisLabelFontSize: catFontSize, catAxisLabelFontFace: font, catAxisLabelColor: '475569' }, { catAxisHidden: true }];
             } else {
                 Object.assign(options, pcsAxis);
             }
@@ -12186,8 +12188,8 @@ function doPost(e) {
 
                 // ---- Trends ----
                 const periodNames = { day: text('รายวัน', 'Daily'), month: text('รายเดือน', 'Monthly'), quarter: text('รายไตรมาส', 'Quarterly'), year: text('รายปี', 'Yearly') };
-                const addTrendSlides = (data, kind, title, footnote) => {
-                    const chunks = splitPowerPointTrend(data);
+                const addTrendSlides = (data, kind, title, footnote, size) => {
+                    const chunks = splitPowerPointTrend(data, size);
                     chunks.forEach((chunk, index) => {
                         const page = addPage(`${title}${chunks.length > 1 ? ` (${index + 1}/${chunks.length})` : ''}`);
                         addPowerPointChart(page, powerPointTrendChartSpec(chunk, kind, english), { x: 0.55, y: 1.25, w: 12.2, h: 4.65 });
@@ -12343,7 +12345,7 @@ function doPost(e) {
                 }
 
                 if (trends.hour && trends.hour.labels.length) {
-                    addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'));
+                    addTrendSlides(trends.hour, 'output', text('แนวโน้มผลผลิตตามชั่วโมง', 'Output by hour'), text('ยอดรวมตามชั่วโมงของทุกวันผลิตที่เลือก ไม่ใช่ลำดับเวลาต่อเนื่องข้ามวัน · ชั่วโมงปัจจุบันอาจยังไม่จบ', 'Totals by hour across selected production dates; not a continuous timeline across days. The current hour may be incomplete.'), 24);
                 }
 
                 // ---- Follow-ups ----
