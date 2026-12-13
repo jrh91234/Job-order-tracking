@@ -51,6 +51,7 @@ assert.equal(withDays.workDays, 4);
 assert.equal(withDays.downtimePerDay, 25, '100 min over 4 working days');
 assert.equal(withDays.eventsPerDay, 2);
 assert.equal(withDays.pareto[0].minPerDay, 17.5, 'Material 70 min / 4 days');
+assert.equal(withDays.pareto[2].eventsPerDay, 1, 'Other: 4 events / 4 days');
 assert.match(withDays.takeaways.pareto, /25 min per working day/);
 assert.ok(r.followUps.some(f => f.includes('Line 2')));
 assert.ok(r.followUps.some(f => f.includes('Material')) && r.followUps.some(f => f.includes('Machine')), 'vital few up to 80%');
