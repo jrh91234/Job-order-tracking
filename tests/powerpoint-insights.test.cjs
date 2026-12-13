@@ -196,4 +196,9 @@ assert.equal(context.summarizePowerPointDowntimeTrend([], workDates, ['Oct'], mo
 const twoCauses = context.summarizePowerPointDowntimeTrend(dtRecords.slice(0, 3), workDates, ['Oct'], monthOf);
 assert.equal(twoCauses.hasOthers, false);
 assert.equal(twoCauses.change, null, 'one period only: no trend');
+const vital = context.summarizePowerPointDowntimeTrend(dtRecords, workDates, ['Oct', 'Nov', 'Dec'], monthOf, { causes: ['Changeover', 'Material', 'Missing'] });
+assert.deepEqual(Array.from(vital.causes), ['Changeover', 'Material'], 'only the given causes that have data');
+assert.equal(vital.hasOthers, false, 'no Others bar when causes are given');
+assert.equal(vital.items[0].avgMin, 25, 'the all-causes average still counts every cause');
+assert.equal(context.powerPointDowntimeTrendChartSpec(vital, vital.items, true).types[0].data.length, 2);
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
