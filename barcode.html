@@ -5255,9 +5255,10 @@ function doPost(e) {
                     line: byLine ? r.line : null,
                     category,
                     categoryText: inc.categoryText || category,
-                    count: 0, lostMin: 0, maxMin: 0, openCount: 0
+                    count: 0, timedCount: 0, lostMin: 0, maxMin: 0, openCount: 0
                 });
                 g.count++;
+                if (r.lostMin > 0) g.timedCount++;
                 g.lostMin += r.lostMin;
                 g.maxMin = Math.max(g.maxMin, r.lostMin);
                 if (r.endBy === 'open') g.openCount++;
@@ -11568,7 +11569,9 @@ function doPost(e) {
             const totalLost = Number(downtime.totalLostMin) || 0;
             let cumulative = 0;
             const pareto = (downtime.byCategory || [])
-                .map(g => ({ label: g.categoryText || g.category || t('อื่น ๆ', 'Other'), minutes: Number(g.lostMin) || 0, count: Number(g.count) || 0 }))
+                .map(g => ({ label: g.categoryText || g.category || t('อื่น ๆ', 'Other'), minutes: Number(g.lostMin) || 0, count: Number(g.count) || 0,
+                    // Events that lost time (for min/event); older summaries without it fall back to all events.
+                    timedCount: g.timedCount === undefined ? Number(g.count) || 0 : Number(g.timedCount) || 0 }))
                 .filter(g => g.minutes > 0)
                 .sort((a, b) => b.minutes - a.minutes)
                 .map(g => {
@@ -12237,11 +12240,18 @@ function doPost(e) {
                     addFootnote(page, text(`Eff % คิดจากชั่วโมงที่จบแล้ว · เป้า ${target}% · เขียว ≥ ${target}%, เหลือง ≥ ${target - 5}%, แดงต่ำกว่านั้น`, `Eff % uses completed hours · target ${target}% · green ≥ ${target}%, amber ≥ ${target - 5}%, red below`));
                 }
 
-                // ---- Downtime Pareto ----
+                const periodNames = { day: text('รายวัน', 'Daily'), month: text('รายเดือน', 'Monthly'), quarter: text('รายไตรมาส', 'Quarterly'), year: text('รายปี', 'Yearly') };
+
+                // ---- Downtime Pareto + average downtime per event trend (one slide) ----
+                // Top: Pareto chart (left) and cause table (right). Bottom: per-event trend, full width.
                 if (insights.pareto.length) {
                     const page = addPage(text('Pareto สาเหตุ Downtime', 'Downtime Pareto'));
-                    const items = insights.pareto.slice(0, 10);
-                    const paretoLabels = items.map(g => g.label.length > 22 ? g.label.slice(0, 21) + '…' : g.label);
+                    const one = n => n === null || n === undefined ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                    const trend = downtimeTrend.hasData ? downtimeTrend : null;
+                    const items = insights.pareto.slice(0, trend ? 8 : 10);
+                    const maxLabel = trend ? 16 : 22;
+                    const paretoLabels = items.map(g => g.label.length > maxLabel ? g.label.slice(0, maxLabel - 1) + '…' : g.label);
+                    const axisFont = trend ? 9 : 10;
                     addPowerPointChart(page, {
                         types: [
                             { type: 'bar', data: [{ name: text('Downtime (นาที)', 'Downtime (min)'), labels: paretoLabels, values: items.map(g => Math.round(g.minutes)) }],
@@ -12250,74 +12260,62 @@ function doPost(e) {
                                 options: { chartColors: [C.navy], lineSize: 3, lineDataSymbol: 'circle', lineDataSymbolSize: 7, secondaryValAxis: true, secondaryCatAxis: true } }
                         ],
                         options: {
-                            barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: 11, legendFontFace: 'Sarabun',
+                            barDir: 'col', showLegend: true, legendPos: 't', legendFontSize: trend ? 9 : 11, legendFontFace: 'Sarabun',
                             valAxes: [
-                                { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun', valGridLine: { color: 'E2E8F0', size: 0.5 },
-                                    showValAxisTitle: true, valAxisTitle: text('นาที', 'minutes'), valAxisTitleFontSize: 10, valAxisTitleFontFace: 'Sarabun' },
-                                { valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: 20, valAxisLabelFormatCode: '0"%"', valAxisLabelFontSize: 10, valAxisLabelFontFace: 'Sarabun', valGridLine: { style: 'none' } }
+                                { valAxisMinVal: 0, valAxisLabelFormatCode: '#,##0', valAxisLabelFontSize: axisFont, valAxisLabelFontFace: 'Sarabun', valGridLine: { color: 'E2E8F0', size: 0.5 },
+                                    showValAxisTitle: true, valAxisTitle: text('นาที', 'minutes'), valAxisTitleFontSize: axisFont, valAxisTitleFontFace: 'Sarabun' },
+                                { valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: trend ? 25 : 20, valAxisLabelFormatCode: '0"%"', valAxisLabelFontSize: axisFont, valAxisLabelFontFace: 'Sarabun', valGridLine: { style: 'none' } }
                             ],
-                            catAxes: [{ catAxisLabelFontSize: 10, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
+                            catAxes: [{ catAxisLabelFontSize: axisFont, catAxisLabelFontFace: 'Sarabun' }, { catAxisHidden: true }]
                         }
-                    }, { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
-                    const one = n => n === null ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), '%'])];
+                    }, trend ? { x: 0.35, y: 1.1, w: 6.45, h: 2.6 } : { x: 0.45, y: 1.3, w: 8.2, h: 4.3 });
+                    // Min/event per cause matches the trend below (only events that lost time).
+                    const rows = [tableHeader([text('สาเหตุ', 'Cause'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/วัน', 'Min/day'), text('นาที/ครั้ง', 'Min/event'), '%'])];
                     items.forEach(g => rows.push([
                         { text: g.label },
                         { text: fmt(g.count), options: { align: 'right' } },
                         { text: fmt(g.minutes), options: { align: 'right', bold: true, color: C.bad } },
                         { text: one(g.minPerDay), options: { align: 'right' } },
+                        { text: one(g.timedCount ? g.minutes / g.timedCount : null), options: { align: 'right' } },
                         { text: `${g.share.toFixed(0)}%`, options: { align: 'right' } }
                     ]));
-                    page.addTable(rows, { x: 8.8, y: 1.35, w: 4.1, colW: [1.5, 0.65, 0.7, 0.75, 0.5], fontSize: 10, color: C.text,
-                        border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.34, autoPage: false });
-                    addTakeaway(page, insights.takeaways.pareto);
+                    page.addTable(rows, trend
+                        ? { x: 6.95, y: 1.15, w: 5.95, colW: [2.15, 0.65, 0.75, 0.8, 0.95, 0.65], fontSize: 9, color: C.text,
+                            border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.26, autoPage: false }
+                        : { x: 8.5, y: 1.35, w: 4.4, colW: [1.45, 0.6, 0.65, 0.65, 0.65, 0.4], fontSize: 10, color: C.text,
+                            border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.34, autoPage: false });
+                    let trendMessage = '';
+                    if (trend) {
+                        // A slide holds at most 12 periods; longer ranges show the latest 12.
+                        const shown = trend.items.slice(-12);
+                        addPowerPointChart(page, powerPointDowntimeTrendChartSpec(trend, shown, english), {
+                            x: 0.35, y: 3.7, w: 12.55, h: 2.25, legendPos: 'r', legendFontSize: 9, showTitle: true, titleFontSize: 11, titleFontFace: 'Sarabun', titleColor: '1E293B',
+                            title: `${text('เวลา Downtime เฉลี่ยต่อครั้ง', 'Average downtime per event')} ${periodNames[period]}`
+                        });
+                        if (trend.change === null) {
+                            trendMessage = text(`เฉลี่ย ${one(trend.average)} นาทีต่อครั้ง (ยังมีข้อมูลช่วงเดียว)`, `${one(trend.average)} min per event (one period only)`);
+                        } else {
+                            const pctText = `${Math.abs(Math.round(trend.change))}%`;
+                            const verdict = trend.change <= -5 ? text(`ลดลง ${pctText} — ดีขึ้น`, `down ${pctText} — improving`)
+                                : trend.change >= 5 ? text(`เพิ่มขึ้น ${pctText} — แย่ลง`, `up ${pctText} — getting worse`)
+                                : text(`ใกล้เคียงเดิม (${trend.change > 0 ? '+' : ''}${Math.round(trend.change)}%)`, `about the same (${trend.change > 0 ? '+' : ''}${Math.round(trend.change)}%)`);
+                            trendMessage = text(`เวลาเสียเฉลี่ยต่อครั้ง ${trend.first.label} ${one(trend.first.avgMin)} → ${trend.last.label} ${one(trend.last.avgMin)} นาที: ${verdict}`,
+                                `Time lost per event ${trend.first.label} ${one(trend.first.avgMin)} → ${trend.last.label} ${one(trend.last.avgMin)} min: ${verdict}`);
+                        }
+                    }
+                    addTakeaway(page, [insights.takeaways.pareto, trendMessage].filter(Boolean).join(' · '));
                     const dayNote = insights.workDays > 0
                         ? text(` · วันทำงาน ${fmt(insights.workDays)} วัน (วันที่มีสแกน OK) · เฉลี่ย ${fmt(insights.downtimePerDay)} นาที/วัน (${(insights.downtimePerDay / 60).toFixed(1)} ชม.) · ${one(insights.eventsPerDay)} ครั้ง/วัน`,
                             ` · ${fmt(insights.workDays)} working days (dates with OK scans) · ${fmt(insights.downtimePerDay)} min/day (${(insights.downtimePerDay / 60).toFixed(1)} h) · ${one(insights.eventsPerDay)} events/day`)
                         : '';
-                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.)${dayNote} · ตัวเลขชุดเดียวกับรายงาน PDF/Excel · เปลี่ยนรุ่นคิดจากช่วงสแกน`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h)${dayNote} · same figures as the PDF/Excel report · changeovers are measured from scans`));
+                    const trendNote = trend
+                        ? text(' · นาที/ครั้ง นับเฉพาะครั้งที่มีเวลาเสีย · กราฟด้านล่างแยก 3 สาเหตุหลักกับอื่น ๆ ส่วนเส้นคือค่าเฉลี่ยทุกสาเหตุ',
+                            ' · Min/event counts events that lost time · lower chart: bars = top 3 causes + Others, line = all causes')
+                        : '';
+                    addFootnote(page, text(`Downtime รวม ${fmt(insights.totalLost)} นาที (${(insights.totalLost / 60).toFixed(1)} ชม.)${dayNote}${trendNote} · ตัวเลขชุดเดียวกับรายงาน PDF/Excel`, `Total downtime ${fmt(insights.totalLost)} min (${(insights.totalLost / 60).toFixed(1)} h)${dayNote}${trendNote} · same figures as the PDF/Excel report`));
                 }
 
                 // ---- Trends ----
-                const periodNames = { day: text('รายวัน', 'Daily'), month: text('รายเดือน', 'Monthly'), quarter: text('รายไตรมาส', 'Quarterly'), year: text('รายปี', 'Yearly') };
-
-                // ---- Average downtime per event ----
-                if (downtimeTrend.hasData) {
-                    const one = n => n === null || n === undefined ? '-' : (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-                    const dtChunks = [];
-                    for (let i = 0; i < downtimeTrend.items.length; i += 12) dtChunks.push(downtimeTrend.items.slice(i, i + 12));
-                    dtChunks.forEach((chunk, index) => {
-                        const page = addPage(`${text('เวลา Downtime เฉลี่ยต่อครั้ง', 'Average downtime per event')} ${periodNames[period]}${dtChunks.length > 1 ? ` (${index + 1}/${dtChunks.length})` : ''}`);
-                        addPowerPointChart(page, powerPointDowntimeTrendChartSpec(downtimeTrend, chunk, english), { x: 0.4, y: 1.25, w: 7.6, h: 4.6 });
-                        const rows = [tableHeader([text('ช่วง', 'Period'), text('ครั้ง', 'Events'), text('นาที', 'Min'), text('นาที/ครั้ง', 'Min/event'), text('นาที/วัน', 'Min/day')])];
-                        chunk.forEach(item => rows.push([
-                            { text: item.label, options: { bold: true } },
-                            { text: item.events ? fmt(item.events) : '-', options: { align: 'right' } },
-                            { text: item.events ? fmt(item.minutes) : '-', options: { align: 'right' } },
-                            { text: one(item.avgMin), options: { align: 'right', bold: true, color: C.bad } },
-                            { text: one(item.minPerDay), options: { align: 'right' } }
-                        ]));
-                        page.addTable(rows, { x: 8.15, y: 1.35, w: 4.7, colW: [1.1, 0.75, 0.85, 1.0, 1.0], fontSize: 10, color: C.text,
-                            border: { type: 'solid', pt: 0.5, color: C.border }, fill: { color: 'FFFFFF' }, rowH: 0.3, autoPage: false });
-                        const t = downtimeTrend;
-                        let message;
-                        if (t.change === null) {
-                            message = text(`เฉลี่ย ${one(t.average)} นาทีต่อครั้ง · ยังมีข้อมูลช่วงเดียว จึงยังเทียบแนวโน้มไม่ได้`,
-                                `Average ${one(t.average)} min per event · only one period so far, so there is no trend to compare yet`);
-                        } else {
-                            const pctText = `${Math.abs(Math.round(t.change))}%`;
-                            const verdict = t.change <= -5 ? text(`ลดลง ${pctText} — ดีขึ้น`, `down ${pctText} — improving`)
-                                : t.change >= 5 ? text(`เพิ่มขึ้น ${pctText} — แย่ลง`, `up ${pctText} — getting worse`)
-                                : text(`ใกล้เคียงเดิม (${t.change > 0 ? '+' : ''}${Math.round(t.change)}%)`, `about the same (${t.change > 0 ? '+' : ''}${Math.round(t.change)}%)`);
-                            message = text(`เวลาเสียเฉลี่ยต่อครั้ง ${t.first.label} ${one(t.first.avgMin)} → ${t.last.label} ${one(t.last.avgMin)} นาที: ${verdict} · เฉลี่ยทั้งช่วง ${one(t.average)} นาที/ครั้ง`,
-                                `Average time lost per event ${t.first.label} ${one(t.first.avgMin)} → ${t.last.label} ${one(t.last.avgMin)} min: ${verdict} · overall ${one(t.average)} min/event`);
-                        }
-                        addTakeaway(page, message);
-                        addFootnote(page, text('นาที/ครั้ง = Downtime รวม ÷ จำนวนครั้ง นับเฉพาะครั้งที่มีเวลาเสีย · แท่งแยกตาม 3 สาเหตุหลัก ที่เหลือรวมเป็นอื่น ๆ · เส้น = เฉลี่ยทุกสาเหตุ · นาที/วัน = Downtime รวม ÷ วันทำงาน (วันที่มีสแกน OK) · เทียบช่วงแรกกับช่วงล่าสุด',
-                            'Min/event = total downtime ÷ events that lost time · bars split by the top 3 causes, the rest as Others · line = all causes · Min/day = total downtime ÷ working days (dates with OK scans) · compares the first and latest periods'));
-                    });
-                }
-
                 const addTrendSlides = (data, kind, title, footnote, size) => {
                     const chunks = splitPowerPointTrend(data, size);
                     chunks.forEach((chunk, index) => {
