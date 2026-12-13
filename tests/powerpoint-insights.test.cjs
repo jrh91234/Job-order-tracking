@@ -161,4 +161,34 @@ assert.equal(l2.standard, 25);
 assert.equal(co.lines[0].change, 40, 'Line 1 slower');
 assert.equal(co.lines[2].change, null, 'one period only: no trend');
 assert.equal(context.summarizePowerPointChangeovers([], ['Oct'], () => 'Oct').hasData, false);
+// Downtime trend per working day: minutes ÷ working days, top causes kept, the rest grouped as Others.
+const monthOf = d => ({ '10': 'Oct', '11': 'Nov', '12': 'Dec' })[d.slice(5, 7)];
+const dtRec = (date, cause, min) => ({ prodDate: date, lostMin: min, incident: { categoryText: cause } });
+const dtRecords = [
+    dtRec('2026-10-01', 'Changeover', 60), dtRec('2026-10-02', 'Material', 40), dtRec('2026-10-02', 'Repair', 10),
+    dtRec('2026-10-03', 'Quality', 5), dtRec('2026-10-03', 'Operator', 5),
+    dtRec('2026-11-01', 'Changeover', 30), dtRec('2026-11-01', 'Material', 0)
+];
+const workDates = ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-11-01', '2026-11-02'];
+const dt = context.summarizePowerPointDowntimeTrend(dtRecords, workDates, ['Oct', 'Nov', 'Dec'], monthOf);
+assert.equal(dt.hasData, true);
+assert.deepEqual(Array.from(dt.causes), ['Changeover', 'Material', 'Repair'], 'top 3 causes by minutes');
+assert.equal(dt.hasOthers, true);
+const oct = dt.items[0];
+assert.equal(oct.days, 4);
+assert.equal(oct.minPerDay, 30, '120 min over 4 working days');
+assert.equal(oct.eventsPerDay, 1.25);
+assert.equal(oct.othersPerDay, 2.5, 'Quality + Operator = 10 min / 4 days');
+assert.equal(dt.items[1].minPerDay, 15, '30 min over 2 days');
+assert.equal(dt.items[1].eventsPerDay, 1, 'a zero-minute record still counts as an event');
+assert.equal(dt.items[2].minPerDay, null, 'no working days: no figure');
+assert.equal(dt.change, -50, 'less downtime per day = improving');
+assert.equal(dt.average, 25, '150 min over 6 working days');
+const dtSpec = context.powerPointDowntimeTrendChartSpec(dt, dt.items, true);
+assert.equal(dtSpec.types[0].data.length, 4, 'three causes plus Others');
+assert.equal(dtSpec.types[0].options.barGrouping, 'stacked');
+assert.equal(context.summarizePowerPointDowntimeTrend([], workDates, ['Oct'], monthOf).hasData, false);
+const twoCauses = context.summarizePowerPointDowntimeTrend(dtRecords.slice(0, 2), workDates, ['Oct'], monthOf);
+assert.equal(twoCauses.hasOthers, false);
+assert.equal(twoCauses.change, null, 'one period only: no trend');
 console.log('PowerPoint insights: rankings, Pareto, follow-ups and takeaways passed');
