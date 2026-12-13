@@ -30,4 +30,7 @@ assert.equal(snapshot.period.actual[3], 8, 'refresh cannot alter the captured pe
 assert.equal(snapshot.hour.actual[0], 3, 'refresh cannot alter the captured hour');
 assert.equal(context.snapshotPowerPointTrends(null, null).period, null);
 assert.equal(context.splitPowerPointTrend(null).length, 0);
+// Output by hour fits a whole day (24 hours) on one slide instead of splitting it in two.
+const fullDay = { labels: Array.from({ length: 24 }, (_, h) => `${h}:00`), actual: new Array(24).fill(1), target: new Array(24).fill(2) };
+assert.deepEqual(Array.from(context.splitPowerPointTrend(fullDay, 24), c => c.labels.length), [24]);
 console.log('PowerPoint trends: actual totals, missing values, pagination and stable snapshots passed');
