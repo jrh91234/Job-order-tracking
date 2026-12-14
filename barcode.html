@@ -5775,6 +5775,13 @@ function doPost(e) {
             return forecastBreakMinutes().has(d.getHours() * 60 + d.getMinutes());
         }
 
+        // นาทีพักแบบเดียวกับเป้าหมาย Eff% (getDowntimeMultiplier): หักเฉพาะพักหลัก ไม่หักพักย่อย 10 นาที
+        // ใช้ตอนวางแผนตาม Capacity × 85% เพื่อให้แผนเต็มกะได้ %Eff = 85% พอดี
+        function isTargetBreakMinute(ms) {
+            const d = new Date(ms);
+            return d.getMinutes() < (BREAK_MINUTES_BY_HOUR[d.getHours()] || 0);
+        }
+
         // ช่วงเวลาของกะตามวันผลิต: เช้า 08:00-17:00 (OT ถึง 20:00) · ดึก 20:00-05:00 (OT ถึง 08:00)
         function forecastShiftWindow(date, shift, ot) {
             const [y, mo, d] = String(date).split('-').map(Number);
@@ -6180,8 +6187,12 @@ function doPost(e) {
             const rateInfoFn = options && options.rateMode === 'capacity' ? forecastPlanRateInfo : forecastRateInfo;
             const rateFor = model => (rateInfos[model] || (rateInfos[model] = rateInfoFn(stats, plan.line, model))).rate;
             const co = forecastChangeoverInfo(stats, plan.line);
-            const startup = forecastEdgeInfo(stats, 'start', plan.line, plan.shift);
-            const ending = forecastEdgeInfo(stats, 'end', plan.line, plan.shift);
+            // วางแผนตาม Capacity × 85%: นับเวลาทำงานแบบเดียวกับเป้าหมาย Eff% (ไม่หักพักย่อย ชั่วโมงแรก/สุดท้าย)
+            // เผื่อ 15% ไว้ครอบเวลาที่เสียเหล่านี้แล้ว ถ้าหักซ้ำแผนจะต่ำกว่า 85% เสมอ
+            const capacityPlan = !!(options && options.rateMode === 'capacity');
+            const startup = capacityPlan ? { min: 0, n: 0, source: 'plan' } : forecastEdgeInfo(stats, 'start', plan.line, plan.shift);
+            const ending = capacityPlan ? { min: 0, n: 0, source: 'plan' } : forecastEdgeInfo(stats, 'end', plan.line, plan.shift);
+            const isBreakMinute = capacityPlan ? isTargetBreakMinute : isForecastBreakMinute;
             const lineScans = stats.scansByLine[plan.line] || [];
             // Actual นับทุก Job ที่สแกน OK ในไลน์และช่วงกะนี้ รวมทั้ง Job นอกแผน
             const shiftScans = lineScans.filter(s => s.ts >= win.startMs && s.ts < win.endMs && s.ts <= nowMs);
@@ -6205,7 +6216,7 @@ function doPost(e) {
             const prevStart = lastScanBefore(win.startMs);
 
             const baseline = simulateForecastCore({
-                startMs: win.startMs, endMs: win.endMs, isBreakMinute: isForecastBreakMinute,
+                startMs: win.startMs, endMs: win.endMs, isBreakMinute,
                 jobs, rateFor, changeoverMin: co.min, prevModel: prevStart ? prevStart.model : null, live: null,
                 startupMin: startup.min, endLossMin: ending.min, extendJobKey
             });
@@ -6236,7 +6247,7 @@ function doPost(e) {
                     let from = nowMs;
                     while (workMin < FORECAST_LIVE_WINDOW_MIN && from > win.startMs) {
                         from -= 60000;
-                        if (!isForecastBreakMinute(from)) workMin++;
+                        if (!isBreakMinute(from)) workMin++;
                     }
                     if (workMin >= 5) {
                         const pieces = shiftScans.filter(s => s.ts > from).reduce((sum, s) => sum + (s.qty || 1), 0);
@@ -6246,7 +6257,7 @@ function doPost(e) {
                     }
                 }
                 const sim = simulateForecastCore({
-                    startMs: nowMs, endMs: win.endMs, isBreakMinute: isForecastBreakMinute,
+                    startMs: nowMs, endMs: win.endMs, isBreakMinute,
                     jobs: remainingJobs, rateFor, changeoverMin: co.min, prevModel: curModel, live,
                     endLossMin: ending.min, extendJobKey
                 });

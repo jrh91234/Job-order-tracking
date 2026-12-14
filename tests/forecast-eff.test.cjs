@@ -19,7 +19,7 @@ const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(
   html.match(/const BREAK_MINUTES_BY_HOUR = [^;]+;/)[0].replace('const ', 'var ') + '\n' +
-  ['getDowntimeMultiplier', 'forecastShiftTargetCore', 'forecastEffClass'].map(extract).join('\n'),
+  ['getDowntimeMultiplier', 'forecastShiftTargetCore', 'forecastEffClass', 'isTargetBreakMinute', 'simulateForecastCore'].map(extract).join('\n'),
   ctx
 );
 
@@ -56,3 +56,15 @@ assert.equal(ctx.forecastEffClass(90), 'text-amber-500');
 assert.equal(ctx.forecastEffClass(118), 'text-emerald-600');
 
 console.log('forecast-eff tests passed');
+
+// วางแผนตาม Capacity × 85% เต็มกะ ต้องได้ %Eff = 85% พอดี (นับนาทีพักแบบเดียวกับเป้าหมาย)
+for (const [from, to, label] of [['08:00', '17:00', 'กะเช้า'], ['08:00', '20:00', 'กะเช้า OT']]) {
+  const w = { startMs: at(from), endMs: at(to) };
+  const planned = ctx.simulateForecastCore({
+    startMs: w.startMs, endMs: w.endMs, isBreakMinute: ctx.isTargetBreakMinute,
+    jobs: [{ key: 'J1', model: 'A', qty: 1e9 }], rateFor: () => (caps.A * 0.85) / 60,
+    changeoverMin: 0, prevModel: null, live: null, startupMin: 0, endLossMin: 0
+  }).total;
+  const target = ctx.forecastShiftTargetCore(w, {}, 'A', capFor, h => ctx.getDowntimeMultiplier(h));
+  assert.ok(Math.abs(planned / target - 0.85) < 1e-9, `${label}: แผน ${planned} / เป้า ${target}`);
+}
