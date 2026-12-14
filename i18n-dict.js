@@ -5,7 +5,6 @@ window.I18N_DICT = {
     "กรุณากรอกรหัสผ่านเพื่อเข้าถึงข้อมูล": ["Enter the password to access the data", "请输入密码以访问数据"],
     "ยืนยัน": ["Confirm", "确认"],
     "รหัสผ่านไม่ถูกต้อง": ["Incorrect password", "密码错误"],
-    "รหัสเริ่มต้น": ["Default password", "默认密码"],
     "บันทึกยอดผลิต": ["Record output", "记录产量"],
     "ผู้บันทึก (Recorder)": ["Recorder", "记录人 (Recorder)"],
     "เลือกรายชื่อ": ["Select name", "选择姓名"],
