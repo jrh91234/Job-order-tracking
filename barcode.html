@@ -6645,9 +6645,18 @@ function doPost(e) {
             renderForecastModal();
         }
 
+        // แผนที่บันทึกไว้เปิดมาด้วยจำนวนเดิม (want = จำนวนที่บันทึก) พอผู้ใช้แก้แผน (เปิด/ปิด OT เพิ่ม/ลบ/เลื่อน Job)
+        // ต้องคำนวณยอดที่ Job ต้องการใหม่จากยอดคงเหลือของ MO ไม่เช่นนั้นเพิ่ม OT แล้วแผนก็ไม่เพิ่มตาม
+        // Job ที่ผู้ใช้กรอกจำนวนเองคงค่าเดิม
+        function releaseForecastSavedQty(d) {
+            if (!d.preserveQty) return;
+            d.preserveQty = false;
+            d.jobs.forEach(j => { if (!j.edited) j.want = forecastJobWant(d, j.job); });
+        }
+
         function onForecastOtChange() {
             forecastDraft.ot = document.getElementById('forecast-ot').checked;
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastPreview();
         }
 
@@ -6733,7 +6742,7 @@ function doPost(e) {
             if (!job) return;
             const want = forecastJobWant(forecastDraft, job.job);
             forecastDraft.jobs.push({ job: job.job, model: job.model, want, qty: want, edited: false });
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastModal();
         }
 
@@ -6741,7 +6750,7 @@ function doPost(e) {
             const j = forecastDraft.jobs[idx];
             j.edited = false;
             j.want = forecastJobWant(forecastDraft, j.job);
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastPreview();
         }
 
@@ -6750,13 +6759,13 @@ function doPost(e) {
             const to = idx + delta;
             if (to < 0 || to >= jobs.length) return;
             [jobs[idx], jobs[to]] = [jobs[to], jobs[idx]];
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastModal();
         }
 
         function removeForecastJob(idx) {
             forecastDraft.jobs.splice(idx, 1);
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastModal();
         }
 
@@ -6764,7 +6773,7 @@ function doPost(e) {
             const j = forecastDraft.jobs[idx];
             j.qty = Math.max(0, Math.round(Number(value) || 0));
             j.edited = true;
-            forecastDraft.preserveQty = false;
+            releaseForecastSavedQty(forecastDraft);
             renderForecastPreview();
         }
 

@@ -392,6 +392,17 @@ assert.equal(ctx.forecastDraft.jobs[0].want, 300);
 ctx.capForecastDraftToCapacity(ctx.forecastDraft);
 assert.equal(ctx.forecastDraft.jobs[0].qty, 300, 'เปิดแผนเดิมแล้วจำนวนไม่เปลี่ยน');
 
+// แก้แผนเดิม (เช่น เปิด OT) ต้องคำนวณยอดที่ Job ต้องการใหม่ ไม่ติดอยู่ที่จำนวนที่บันทึกไว้
+vm.runInContext(`${extract('releaseForecastSavedQty')}`, ctx);
+const savedDraft = { preserveQty: true, jobs: [{ job: 'J1', qty: 300, want: 300, edited: false }, { job: 'J2', qty: 50, want: 50, edited: true }] };
+ctx.forecastJobWant = (d, id) => ({ J1: 900, J2: 999 })[id];
+ctx.releaseForecastSavedQty(savedDraft);
+assert.equal(savedDraft.preserveQty, false);
+assert.equal(savedDraft.jobs[0].want, 900, 'Job ที่ไม่ได้กรอกเองใช้ยอดคงเหลือของ MO');
+assert.equal(savedDraft.jobs[1].want, 50, 'Job ที่กรอกเองคงค่าเดิม');
+ctx.forecastJobWant = () => { throw new Error('release runs once'); };
+ctx.releaseForecastSavedQty(savedDraft);
+
 // เมื่อต้องตัดตามกำลังผลิต ให้ใช้ผลจำลองตั้งแต่ต้นกะเสมอ แม้ขณะนี้อยู่ระหว่างกะ
 let simulationTime;
 let simulationOptions;
