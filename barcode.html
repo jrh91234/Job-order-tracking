@@ -4745,7 +4745,14 @@ function doPost(e) {
                 });
 
                 // ตัดสแกนเก็บตกทิ้ง (นับเป็นชิ้น) แล้วต่อช่วงรุ่นเดียวกันที่ถูกสแกนเก็บตกคั่นกลางกลับเป็นช่วงเดียว
-                runs = runs.filter(r => r.count > CHANGEOVER_CATCHUP_MAX_PCS).reduce((acc, r) => {
+                // ยกเว้นช่วงสั้นที่เป็นการเปลี่ยนรุ่นจริง: มีการกดยืนยันเปลี่ยนรุ่น (CHANGEOVER) เป็นรุ่นนี้ก่อนสแกนแรก
+                // หรือเป็นช่วงสุดท้ายของไลน์ที่ยังเดินรุ่นนี้อยู่ (เพิ่งเปลี่ยนรุ่น ยังผลิตได้ไม่กี่ชิ้น)
+                const nowMs = Date.now();
+                const isRealShortRun = (r, i) =>
+                    (i === runs.length - 1 && nowMs - r.lastTs <= LINE_IDLE_MINUTES * 60000) ||
+                    changeoverMarks.some(m => m.line === line && m.toModel === r.model &&
+                        m.ts <= r.firstTs + 60000 && m.ts >= r.firstTs - CHANGEOVER_MAX_GAP_MINUTES * 60000);
+                runs = runs.filter((r, i) => r.count > CHANGEOVER_CATCHUP_MAX_PCS || isRealShortRun(r, i)).reduce((acc, r) => {
                     const last = acc[acc.length - 1];
                     if (last && last.model === r.model && last.prodDate === r.prodDate && last.shift === r.shift) {
                         last.lastTs = r.lastTs;
