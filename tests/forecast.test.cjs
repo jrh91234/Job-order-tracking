@@ -236,6 +236,7 @@ vm.runInContext(`
   var FORECAST_LIVE_WINDOW_MIN = 15;
   function forecastShiftWindow() { return { startMs: ${at(D, '08:00')}, endMs: ${at(D, '10:00')} }; }
   function isForecastBreakMinute() { return false; }
+  function isTargetBreakMinute() { return false; }
   function getForecastStats() { return { scansByLine: { '4': scans }, changeover: { byLine: {}, all: null } }; }
   function forecastRateInfo() { return { rate: 1, source: 'line', n: 3 }; }
   function forecastEdgeInfo() { return { min: 0, n: 0, source: 'none' }; }
