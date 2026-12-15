@@ -21,7 +21,7 @@ for (const [th, v] of Object.entries(dict)) {
 // ข้อความที่ตั้งใจไม่แปล (regex / โค้ด)
 const ignore = new Set(['ก-๙', 'น', 'คุณภาพ/.test(text)']);
 const missing = [];
-for (const f of ['index.html', 'barcode.html', 'dashboard.html']) {
+for (const f of ['index.html', 'barcode.html', 'dashboard.html', 'crew.html']) {
   let s = fs.readFileSync(root + '/' + f, 'utf8');
   s = s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '').replace(/([;,{}\)])\s*\/\/[^\n]*/g, '$1')

@@ -1,22 +1,37 @@
-// ทดสอบการเปรียบเทียบกะ A / B (computeCrewComparisonCore / crewMetrics / normalizeCrewName ใน barcode.html)
+// ทดสอบหน้าเปรียบเทียบกะ A / B (crew.html): ตัวคำนวณ และฟังก์ชันที่คัดลอกจาก barcode.html ต้องตรงกัน
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const html = fs.readFileSync('barcode.html', 'utf8');
-function extract(name) {
-  const start = html.indexOf(`function ${name}(`);
+const html = fs.readFileSync('crew.html', 'utf8');
+const dashboard = fs.readFileSync('barcode.html', 'utf8');
+function extract(name, src = html) {
+  const start = src.indexOf(`function ${name}(`);
   assert.ok(start >= 0, `missing ${name}`);
   let depth = 0;
-  for (let i = html.indexOf(') {', start) + 2; i < html.length; i++) {
-    if (html[i] === '{') depth++;
-    else if (html[i] === '}' && --depth === 0) return html.slice(start, i + 1);
+  for (let i = src.indexOf(') {', start) + 2; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
   }
   throw new Error(`unbalanced ${name}`);
 }
+// ฟังก์ชันที่ crew.html คัดลอกจาก barcode.html ต้องตรงกันทุกตัวอักษร ถ้าแก้ที่หนึ่งต้องแก้อีกที่ด้วย
+for (const name of ['getProductionDateAndShift', 'getScanQuantity', 'parseCapacitySheet', 'parseWithIndices', 'findCapacityInfo',
+  'buildGoogleSheetCsvUrl', 'extractGidFromUrl', 'getDowntimeMultiplier', 'breakOverlapMs', 'computeChangeoverEvents']) {
+  assert.equal(extract(name), extract(name, dashboard), `${name} ใน crew.html ไม่ตรงกับ barcode.html`);
+}
+for (const name of ['CHANGEOVER_MAX_GAP_MINUTES', 'CHANGEOVER_CATCHUP_MAX_PCS', 'LINE_IDLE_MINUTES', 'CAPACITY_GID', 'FIXED_BARCODE_SHEET_URL', 'FIXED_OEE_SHEET_URL']) {
+  const val = src => (src.match(new RegExp(`const ${name} = ([^;]+);`)) || [])[1];
+  assert.equal(val(html), val(dashboard), `${name} ใน crew.html ไม่ตรงกับ barcode.html`);
+}
+assert.equal(html.match(/const BREAK_MINUTES_BY_HOUR = [^;]+;/)[0], dashboard.match(/const BREAK_MINUTES_BY_HOUR = [^;]+;/)[0]);
+// หน้า Dashboard ไม่ต้องคำนวณเปรียบเทียบกะเอง มีแค่ลิงก์ไปหน้าแยก
+assert.ok(!dashboard.includes('function renderCrewComparison('), 'barcode.html ไม่ควรมีการ์ดเปรียบเทียบกะแล้ว');
+assert.ok(dashboard.includes('href="crew.html"'), 'barcode.html ต้องมีเมนูไปหน้า crew.html');
+
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(['normalizeCrewName', 'findCrewColumn', 'computeCrewComparisonCore', 'crewMetrics'].map(extract).join('\n'), ctx);
+vm.runInContext(['normalizeCrewName', 'findCrewColumn', 'computeCrewComparisonCore', 'crewMetrics'].map(n => extract(n)).join('\n'), ctx);
 
 // ชื่อกะในชีต
 assert.equal(ctx.normalizeCrewName('A'), 'A');

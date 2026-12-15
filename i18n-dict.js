@@ -1448,4 +1448,9 @@ window.I18N_DICT = {
     "และกะ": ["and crew", "和班组"],
     "ใช้ตัวกรองวันที่ ไลน์ และกะเช้า/ดึกด้านบน": ["Uses the date, line and day/night filters above", "使用上方的日期、产线和白班/夜班筛选"],
     "ไม่นับ": ["Excluded", "未计入"],
+    "ตั้งแต่วันที่": ["From", "开始日期"],
+    "ถึงวันที่": ["To", "结束日期"],
+    "เปรียบเทียบกะ": ["Crew comparison", "班组对比"],
+    "โหลดข้อมูลจาก Google Sheet ไม่สำเร็จ ตรวจการแชร์ไฟล์หรือการเชื่อมต่อ": ["Could not load data from Google Sheet. Check file sharing or the connection", "无法从 Google Sheet 加载数据，请检查文件共享或网络连接"],
+    "โหลดไม่สำเร็จ": ["Load failed", "加载失败"],
 };

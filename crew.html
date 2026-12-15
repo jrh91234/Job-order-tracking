@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เปรียบเทียบกะ A / B</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="i18n-dict.js"></script>
+    <script src="i18n.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Prompt', sans-serif; }
+        .glass-card { background: rgba(255, 255, 255, 0.9); border: 1px solid rgba(226, 232, 240, 0.8); }
+    </style>
+</head>
+<!-- หน้าเปรียบเทียบกะ (ทีม) A / B แยกจาก barcode.html เพื่อให้เปิดเร็ว (รวมจอทีวี)
+     โหลดเฉพาะแท็บ Log ของ Barcode Record และตาราง Capacity ไม่โหลดส่วนอื่นของ Dashboard
+     ฟังก์ชันที่ใช้ร่วมกับ barcode.html คัดลอกมาตรง ๆ และ tests/crew-compare.test.cjs ตรวจว่ายังตรงกัน -->
+<body class="bg-slate-50 text-slate-900 pb-12 min-h-screen">
+    <header class="bg-gradient-to-r from-indigo-700 to-indigo-900 text-white p-4 shadow-lg sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto flex justify-between items-center gap-3 flex-wrap">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <i data-lucide="git-compare-arrows" class="w-6 h-6 text-indigo-300"></i>
+                เปรียบเทียบกะ A / B
+            </h1>
+            <div class="flex items-center gap-2">
+                <span id="last-updated" class="text-xs bg-indigo-600/80 border border-indigo-500 px-3 py-1 rounded-full text-indigo-100">กำลังโหลด…</span>
+                <a href="barcode.html" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl border border-indigo-500/50 flex items-center gap-1.5 text-xs font-semibold shadow-md">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>กลับไป Dashboard</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto p-4 space-y-4">
+        <div class="glass-card rounded-2xl p-4 shadow-sm grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+            <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">ตั้งแต่วันที่</label>
+                <input type="date" id="f-start" onchange="render()" class="w-full text-sm p-2 bg-white border border-slate-200 rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">ถึงวันที่</label>
+                <input type="date" id="f-end" onchange="render()" class="w-full text-sm p-2 bg-white border border-slate-200 rounded-xl">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">ไลน์</label>
+                <select id="f-line" onchange="render()" class="w-full text-sm p-2 bg-white border border-slate-200 rounded-xl"><option value="All">ทุกไลน์</option></select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">กะเช้า/ดึก</label>
+                <select id="f-shift" onchange="render()" class="w-full text-sm p-2 bg-white border border-slate-200 rounded-xl">
+                    <option value="All">ทั้งหมด</option>
+                    <option value="Day">☀️ เช้า</option>
+                    <option value="Night">🌙 ดึก</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">Capacity</label>
+                <select id="f-cap" onchange="capacityMode = this.value; render()" class="w-full text-sm p-2 bg-white border border-slate-200 rounded-xl">
+                    <option value="max">Max Cap (100%)</option>
+                    <option value="planning">Planning Cap</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="crew-compare-card" class="glass-card rounded-2xl p-5 shadow-sm space-y-4">
+            <div class="flex justify-between items-start pb-2 border-b border-slate-100 gap-3 flex-wrap">
+                <div>
+                    <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                        เปรียบเทียบกะ A / B (Shift Comparison)
+                        <span id="crew-compare-range-label" class="text-xs font-semibold text-slate-400"></span>
+                    </h3>
+                    <p class="text-xs text-slate-400">ตัดสินด้วย Eff % เพราะแต่ละกะผลิตคนละรุ่นและสลับเข้ากะเช้า/ดึก · 1 รอบงาน = 1 ไลน์ × 1 กะ × 1 วัน ใช้กะที่สแกนมากที่สุดในรอบนั้น · 🏆 = ดีที่สุดของแถวนั้น</p>
+                </div>
+                <div id="crew-compare-tabs" class="flex bg-slate-100 rounded-lg p-0.5 text-xs font-semibold">
+                    <button type="button" data-tab="line" onclick="setCrewCompareTab('line')" class="px-2.5 py-1 rounded-md">ตามไลน์</button>
+                    <button type="button" data-tab="shift" onclick="setCrewCompareTab('shift')" class="px-2.5 py-1 rounded-md">ตามกะเช้า/ดึก</button>
+                    <button type="button" data-tab="date" onclick="setCrewCompareTab('date')" class="px-2.5 py-1 rounded-md">รายวัน</button>
+                </div>
+            </div>
+            <div id="crew-compare-verdict"></div>
+            <div id="crew-compare-metrics" class="space-y-2"></div>
+            <div id="crew-compare-breakdown"></div>
+        </div>
+    </main>
+
+    <script>
+        const FIXED_BARCODE_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1OX5aKM-TuJPJIT_7v3Lq5WcvixxUo3ppt0c17Wqz8iE/edit?gid=0#gid=0';
+        const FIXED_OEE_SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRlXWxz5TKmlYhh7oxo3Fz2KgWK36xlJD8k9NTNK6XUFs5c1RRnYIkAYizQUzJHJofOGFAQaVvy47gT/pub?output=csv';
+        const CAPACITY_GID = '1140596720';
+        const REFRESH_MS = 5 * 60000; // ข้อมูลรายกะไม่ต้องสดทุกวินาที โหลดใหม่ทุก 5 นาที
+        const DEFAULT_RANGE_DAYS = 14;
+        const CHANGEOVER_MAX_GAP_MINUTES = 180;
+        const CHANGEOVER_CATCHUP_MAX_PCS = 5;
+        const LINE_IDLE_MINUTES = 30;
+        const BREAK_MINUTES_BY_HOUR = { 0: 60, 5: 30, 12: 60, 17: 30 };
+
+        let barcodeSheetUrl = localStorage.getItem('job_tracker_barcode_sheet_url') || FIXED_BARCODE_SHEET_URL;
+        let oeeSheetUrl = localStorage.getItem('job_tracker_sheet_url') || FIXED_OEE_SHEET_URL;
+        let barcodeTargetSpeed = parseInt(localStorage.getItem('job_tracker_barcode_target_speed')) || 100;
+        let capacityMode = 'max';
+        let capacityDataMap = {};
+        let processedScans = [];
+        let changeoverMarks = [];
+        let modelCycleSecondsCache = {};
+        let crewColumnFound = false;
+        let loadError = '';
+        const els = {};
+
+        // ---- คัดลอกจาก barcode.html (ต้องตรงกัน ดู tests/crew-compare.test.cjs) ----
+
+        function getProductionDateAndShift(beDateStr, timeStr) {
+            // beDateStr: "7/7/2569" (Buddhist Era)
+            // timeStr: "02:15:30" or "10:12:34"
+            const [d, m, yBE] = beDateStr.split('/').map(Number);
+            const yGreg = yBE - 543;
+            
+            const [hour, min, sec] = timeStr.split(':').map(Number);
+            
+            let prodDate = new Date(yGreg, m - 1, d);
+            let shift = 'Day';
+            
+            if (hour < 8) {
+                // Hour 00:00 - 07:59 belongs to Night Shift of the previous day
+                prodDate.setDate(prodDate.getDate() - 1);
+                shift = 'Night';
+            } else if (hour >= 20) {
+                // Hour 20:00 - 23:59 belongs to Night Shift of the same day
+                shift = 'Night';
+            } else {
+                // Hour 08:00 - 19:59 belongs to Day Shift of the same day
+                shift = 'Day';
+            }
+            
+            const year = prodDate.getFullYear();
+            const month = String(prodDate.getMonth() + 1).padStart(2, '0');
+            const day = String(prodDate.getDate()).padStart(2, '0');
+            
+            return {
+                prodDateStr: `${year}-${month}-${day}`, // YYYY-MM-DD
+                displayDateStr: `${prodDate.getDate()}/${prodDate.getMonth() + 1}/${prodDate.getFullYear() + 543}`, // D/M/BE
+                shift: shift,
+                hour: hour
+            };
+        }
+
+        function getScanQuantity(model) {
+            if (!model) return 1;
+            const normModel = model.trim().toUpperCase();
+            if (normModel === 'R9HME106') {
+                return 5;
+            }
+            return 1;
+        }
+
+        function parseCapacitySheet(rows) {
+            capacityDataMap = {};
+            if (!rows || rows.length === 0) return;
+
+            // Find the header row by searching for a cell containing exactly 'model' (case-insensitive)
+            let headerIdx = -1;
+            for (let i = 0; i < rows.length; i++) {
+                if (rows[i] && rows[i].some(cell => String(cell).trim().toLowerCase() === 'model')) {
+                    headerIdx = i;
+                    break;
+                }
+            }
+
+            if (headerIdx === -1) {
+                console.warn('Cannot find Model header in capacity sheet, fallback to default indices');
+                parseWithIndices(rows, 3, 0, 13, 4, 6);
+                return;
+            }
+
+            const headerRow = rows[headerIdx].map(cell => String(cell).trim().toLowerCase());
+            
+            // Find column indices dynamically
+            let modelColIdx = headerRow.findIndex(cell => cell === 'model');
+            let lineColIdx = headerRow.findIndex(cell => cell === 'line');
+            
+            // Look for max cap column: contains 'max cap' or 'max' or '(100%)'
+            let maxCapColIdx = headerRow.findIndex(cell => cell.includes('max cap') || cell.includes('max') || cell.includes('100%'));
+            // Look for planning cap column: contains 'planning' or 'plan' or '(85%)'
+            let planningCapColIdx = headerRow.findIndex(cell => cell.includes('planning') || cell.includes('plan') || cell.includes('85%'));
+
+            // Fallback default indices if not found dynamically
+            if (modelColIdx === -1) modelColIdx = 0;
+            if (lineColIdx === -1) lineColIdx = 13;
+            if (maxCapColIdx === -1) maxCapColIdx = 4;
+            if (planningCapColIdx === -1) planningCapColIdx = 6;
+
+            console.log(`Parsed capacity headers at index ${headerIdx}: ModelCol=${modelColIdx}, LineCol=${lineColIdx}, MaxCapCol=${maxCapColIdx}, PlanCapCol=${planningCapColIdx}`);
+            parseWithIndices(rows, headerIdx, modelColIdx, lineColIdx, maxCapColIdx, planningCapColIdx);
+        }
+
+        function parseWithIndices(rows, headerIdx, modelColIdx, lineColIdx, maxCapColIdx, planningCapColIdx) {
+            // กำลังผลิตของทุกแถวของรุ่นเดียวกัน (ทุกไลน์) ใช้หาค่าเฉลี่ยสำหรับกรณีไม่มีคู่ ไลน์ + รุ่น ในชีต
+            const capsByModel = {};
+            for (let i = headerIdx + 1; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row) continue;
+                
+                const model = String(row[modelColIdx] || '').trim().toUpperCase();
+                const line = String(row[lineColIdx] || '').trim().toUpperCase();
+                const maxCap = parseFloat(String(row[maxCapColIdx] || '0').replace(/,/g, '')) || 0;
+                const planningCap = parseFloat(String(row[planningCapColIdx] || '0').replace(/,/g, '')) || 0;
+                
+                if (model) {
+                    const val = {
+                        planning: planningCap,
+                        max: maxCap
+                    };
+                    
+                    const normLine = line.replace(/[^0-9]/g, ''); // Extract only digits, e.g., "Line 5" -> "5"
+                    if (normLine) {
+                        capacityDataMap[`${normLine}_${model}`] = val;
+                    }
+                    (capsByModel[model] || (capsByModel[model] = [])).push(val);
+                }
+            }
+
+            // ค่าของรุ่นแบบไม่ระบุไลน์ = ค่าเฉลี่ยของทุกไลน์ที่มีรุ่นนั้นในชีต
+            // ใช้ตอนรุ่นไปเดินบนไลน์ที่ยังไม่มีแถวในชีต แทนการหยิบค่าของแถวแรกที่เจอ (ซึ่งอาจเป็นไลน์ที่เร็ว/ช้ากว่ามาก)
+            // เฉลี่ยเฉพาะแถวที่มีค่ามากกว่า 0 แถวที่ยังไม่กรอกจะได้ไม่ดึงค่าเฉลี่ยให้ต่ำลง
+            const avgPositive = nums => {
+                const valid = nums.filter(n => n > 0);
+                return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : 0;
+            };
+            Object.entries(capsByModel).forEach(([model, vals]) => {
+                capacityDataMap[model] = {
+                    planning: avgPositive(vals.map(v => v.planning)),
+                    max: avgPositive(vals.map(v => v.max))
+                };
+            });
+        }
+
+        function findCapacityInfo(logLine, logModel) {
+            // Handle one-argument call fallback
+            if (arguments.length === 1) {
+                logModel = logLine;
+                logLine = '';
+            }
+            if (!logModel) return null;
+            
+            const cleanLine = logLine ? String(logLine).trim().toUpperCase().replace(/[^0-9]/g, '') : '';
+            const cleanModel = logModel.trim().toUpperCase().replace(/[-/](S|SNE|SN|G\/SN|G\/SNE)$/i, '');
+            
+            // 1. Try Line + Model exact match
+            if (cleanLine) {
+                const lineModelKey = `${cleanLine}_${logModel.trim().toUpperCase()}`;
+                if (capacityDataMap[lineModelKey]) {
+                    return capacityDataMap[lineModelKey];
+                }
+                const lineCleanModelKey = `${cleanLine}_${cleanModel}`;
+                if (capacityDataMap[lineCleanModelKey]) {
+                    return capacityDataMap[lineCleanModelKey];
+                }
+            }
+            
+            // 2. Fallback to Model only match
+            if (capacityDataMap[logModel]) {
+                return capacityDataMap[logModel];
+            }
+            if (capacityDataMap[cleanModel]) {
+                return capacityDataMap[cleanModel];
+            }
+            
+            // 3. Substring matching
+            const keys = Object.keys(capacityDataMap);
+            for (const key of keys) {
+                const keyParts = key.split('_');
+                const keyModel = keyParts.length > 1 ? keyParts[1] : keyParts[0];
+                const cleanKeyModel = keyModel.trim().toUpperCase().replace(/[-/](S|SNE|SN|G\/SN|G\/SNE)$/i, '');
+                
+                if (cleanModel === cleanKeyModel) {
+                    if (cleanLine && keyParts.length > 1 && keyParts[0].trim().toUpperCase() === cleanLine) {
+                        return capacityDataMap[key];
+                    }
+                    if (!cleanLine || keyParts.length === 1) {
+                        return capacityDataMap[key];
+                    }
+                }
+            }
+            
+            // Last fallback substring
+            for (const key of keys) {
+                const keyParts = key.split('_');
+                const keyModel = keyParts.length > 1 ? keyParts[1] : keyParts[0];
+                const cleanKeyModel = keyModel.trim().toUpperCase().replace(/[-/](S|SNE|SN|G\/SN|G\/SNE)$/i, '');
+                if (cleanModel.startsWith(cleanKeyModel) || cleanKeyModel.startsWith(cleanModel)) {
+                    return capacityDataMap[key];
+                }
+            }
+            return null;
+        }
+
+        function buildGoogleSheetCsvUrl(url, gid) {
+            if (!url) return url;
+            try {
+                // If it is already a published URL (/d/e/)
+                if (url.includes('/spreadsheets/d/e/')) {
+                    const parsed = new URL(url);
+                    parsed.searchParams.set('gid', gid);
+                    parsed.searchParams.set('single', 'true');
+                    parsed.searchParams.set('output', 'csv');
+                    return parsed.toString();
+                }
+                const parsed = new URL(url.replace('/edit', '/').replace('/#', '/'));
+                const path = parsed.pathname || '';
+                const isDocsHost = parsed.hostname.includes('docs.google.com');
+
+                if (isDocsHost && path.includes('/spreadsheets/d/')) {
+                    const match = path.match(/\/spreadsheets\/d\/([^/]+)/);
+                    if (match && match[1]) {
+                        parsed.pathname = `/spreadsheets/d/${match[1]}/export`;
+                        parsed.search = '';
+                        parsed.searchParams.set('format', 'csv');
+                        parsed.searchParams.set('gid', gid);
+                        return parsed.toString();
+                    }
+                }
+                return url;
+            } catch (err) {
+                return url;
+            }
+        }
+
+        function extractGidFromUrl(url) {
+            if (!url) return '0';
+            try {
+                const parsed = new URL(url.replace('/#', '#'));
+                const hash = parsed.hash || '';
+                const hashMatch = hash.match(/gid=([0-9]+)/);
+                if (hashMatch) return hashMatch[1];
+                const searchMatch = parsed.searchParams.get('gid');
+                if (searchMatch) return searchMatch;
+            } catch (e) {}
+            const match = url.match(/[#&?]gid=([0-9]+)/);
+            return match ? match[1] : '0';
+        }
+
+        function getDowntimeMultiplier(hour) {
+            const breakMinutes = BREAK_MINUTES_BY_HOUR[hour] || 0;
+            return (60 - breakMinutes) / 60;
+        }
+
+        function breakOverlapMs(fromMs, toMs) {
+            if (!(toMs > fromMs)) return 0;
+            let overlap = 0;
+            const day = new Date(fromMs);
+            day.setHours(0, 0, 0, 0);
+            for (let d = day.getTime(); d < toMs; ) {
+                Object.entries(BREAK_MINUTES_BY_HOUR).forEach(([h, mins]) => {
+                    const bStart = new Date(d);
+                    bStart.setHours(Number(h), 0, 0, 0);
+                    const bEnd = bStart.getTime() + mins * 60000;
+                    const lo = Math.max(fromMs, bStart.getTime());
+                    const hi = Math.min(toMs, bEnd);
+                    if (hi > lo) overlap += hi - lo;
+                });
+                const next = new Date(d);
+                next.setDate(next.getDate() + 1);
+                d = next.getTime();
+            }
+            return overlap;
+        }
+
+        function computeChangeoverEvents({ includeUntimed = false, startDate, endDate, shift, line, model } = {}) {
+            startDate = startDate || els.filterStartDate.value;
+            endDate = endDate || els.filterEndDate.value || startDate;
+            const activeShift = shift || els.filterShift.value;
+            const activeLine = line || (els.filterLine ? els.filterLine.value : 'All');
+            const activeModel = model || els.filterModel.value;
+
+            // ไม่กรองรุ่นและ Job ตรงนี้ เพราะการเปลี่ยนรุ่นต้องเห็นทั้งรุ่นก่อนและรุ่นหลัง
+            const byLine = {};
+            processedScans.forEach(s => {
+                if (s.status.toUpperCase() !== 'OK') return;
+                if (s.prodDate < startDate || s.prodDate > endDate) return;
+                if (activeShift !== 'All' && s.shift !== activeShift) return;
+                if (activeLine !== 'All' && s.line !== activeLine) return;
+                (byLine[s.line] || (byLine[s.line] = [])).push(s);
+            });
+
+            const events = [];
+            Object.entries(byLine).forEach(([line, scans]) => {
+                scans.sort((a, b) => a.ts - b.ts);
+
+                // รวมสแกนรุ่นเดียวกันที่ติดกันเป็นช่วง (run) แยกตามวันผลิตและกะ
+                let runs = [];
+                scans.forEach(s => {
+                    const last = runs[runs.length - 1];
+                    if (last && last.model === s.model && last.prodDate === s.prodDate && last.shift === s.shift) {
+                        last.lastTs = s.ts;
+                        last.count += s.qty || 1;
+                    } else {
+                        runs.push({ model: s.model, prodDate: s.prodDate, shift: s.shift, firstTs: s.ts, lastTs: s.ts, count: s.qty || 1 });
+                    }
+                });
+
+                // ตัดสแกนเก็บตกทิ้ง (นับเป็นชิ้น) แล้วต่อช่วงรุ่นเดียวกันที่ถูกสแกนเก็บตกคั่นกลางกลับเป็นช่วงเดียว
+                // ยกเว้นช่วงสั้นที่เป็นการเปลี่ยนรุ่นจริง: มีการกดยืนยันเปลี่ยนรุ่น (CHANGEOVER) เป็นรุ่นนี้ก่อนสแกนแรก
+                // หรือเป็นช่วงสุดท้ายของไลน์ที่ยังเดินรุ่นนี้อยู่ (เพิ่งเปลี่ยนรุ่น ยังผลิตได้ไม่กี่ชิ้น)
+                const nowMs = Date.now();
+                const isRealShortRun = (r, i) =>
+                    (i === runs.length - 1 && nowMs - r.lastTs <= LINE_IDLE_MINUTES * 60000) ||
+                    changeoverMarks.some(m => m.line === line && m.toModel === r.model &&
+                        m.ts <= r.firstTs + 60000 && m.ts >= r.firstTs - CHANGEOVER_MAX_GAP_MINUTES * 60000);
+                runs = runs.filter((r, i) => r.count > CHANGEOVER_CATCHUP_MAX_PCS || isRealShortRun(r, i)).reduce((acc, r) => {
+                    const last = acc[acc.length - 1];
+                    if (last && last.model === r.model && last.prodDate === r.prodDate && last.shift === r.shift) {
+                        last.lastTs = r.lastTs;
+                        last.count += r.count;
+                    } else {
+                        acc.push({ ...r });
+                    }
+                    return acc;
+                }, []);
+
+                for (let i = 1; i < runs.length; i++) {
+                    const prev = runs[i - 1];
+                    const cur = runs[i];
+                    if (prev.model === cur.model) continue;
+                    // เปลี่ยนรุ่นข้ามกะ/ข้ามวันผลิต เวลาที่ห่างคือเวลาไลน์ปิด ไม่ใช่เวลาเปลี่ยนรุ่น
+                    const gapMs = cur.firstTs - prev.lastTs;
+                    const timed = prev.prodDate === cur.prodDate && prev.shift === cur.shift &&
+                        gapMs > 0 && gapMs <= CHANGEOVER_MAX_GAP_MINUTES * 60000;
+                    if (!timed) {
+                        if (includeUntimed) {
+                            events.push({ line, prodDate: cur.prodDate, shift: cur.shift, fromModel: prev.model, toModel: cur.model, fromTs: prev.lastTs, toTs: cur.firstTs, timed: false });
+                        }
+                        continue;
+                    }
+
+                    const breakMs = breakOverlapMs(prev.lastTs, cur.firstTs);
+                    const cycleSec = modelCycleSecondsCache[cur.model] || 0;
+                    const lostMin = Math.max(0, (gapMs - breakMs) / 60000 - cycleSec / 60);
+
+                    events.push({
+                        line,
+                        prodDate: cur.prodDate,
+                        shift: cur.shift,
+                        fromModel: prev.model,
+                        toModel: cur.model,
+                        fromTs: prev.lastTs,
+                        toTs: cur.firstTs,
+                        gapMin: gapMs / 60000,
+                        breakMin: breakMs / 60000,
+                        cycleMin: cycleSec / 60,
+                        lostMin,
+                        timed: true
+                    });
+                }
+            });
+
+            // จับคู่กับเวลาที่พนักงานกดยืนยันเปลี่ยนรุ่นบนเครื่องสแกน (แถว CHANGEOVER ของไลน์เดียวกัน
+            // เป็นรุ่นใหม่ตัวเดียวกัน และอยู่ระหว่างสแกนสุดท้ายของรุ่นเดิมกับสแกนแรกของรุ่นใหม่)
+            // แบ่งช่องว่างได้เป็น ก่อนยืนยัน (เตรียมเปลี่ยน) กับ หลังยืนยัน (ตั้งไลน์จนได้ชิ้นแรก)
+            const TOLERANCE_MS = 60000;
+            events.forEach(e => {
+                const mark = changeoverMarks.find(m =>
+                    m.line === e.line && m.toModel === e.toModel &&
+                    m.ts >= e.fromTs - TOLERANCE_MS && m.ts <= e.toTs + TOLERANCE_MS);
+                if (mark) e.confirmTs = mark.ts;
+            });
+
+            if (activeModel !== 'All') {
+                return events.filter(e => e.fromModel === activeModel || e.toModel === activeModel);
+            }
+            return events;
+        }
+
+        // ---- เปรียบเทียบกะ A / B ----
+
+        let crewCompareTab = 'line';
+
+        const CREW_COLORS = ['text-indigo-600', 'text-amber-600', 'text-emerald-600', 'text-rose-600'];
+
+        function findCrewColumn(keys) {
+            const norm = k => String(k || '').trim().toLowerCase();
+            return keys.find(k => norm(k) === 'shift' || norm(k) === 'กะ')
+                || keys.find(k => norm(k).includes('shift') || norm(k).includes('กะ')) || null;
+        }
+
+        function normalizeCrewName(value) {
+            const v = String(value || '').toUpperCase().replace(/SHIFT|กะ/g, '').replace(/[^0-9A-Z]/g, '');
+            return /^[A-Z0-9]{1,2}$/.test(v) ? v : '';
+        }
+
+        function computeCrewComparisonCore(scans, downtime, capFor, multiplierFor) {
+            const sessions = new Map();
+            scans.forEach(s => {
+                const key = `${s.prodDate}|${s.shift}|${s.line}`;
+                let ses = sessions.get(key);
+                if (!ses) {
+                    ses = { date: s.prodDate, shift: s.shift, line: s.line, qty: 0, qtyByCrew: {}, hours: {} };
+                    sessions.set(key, ses);
+                }
+                const q = s.qty || 1;
+                ses.qty += q;
+                if (s.crew) ses.qtyByCrew[s.crew] = (ses.qtyByCrew[s.crew] || 0) + q;
+                const h = ses.hours[s.hour] || (ses.hours[s.hour] = {});
+                h[s.model] = (h[s.model] || 0) + q;
+            });
+
+            const blank = () => ({ sessions: 0, qty: 0, activeHours: 0, target: 0, downtimeMin: 0, changeovers: 0, changeoverMin: 0 });
+            const total = {}, byLine = {}, byShift = {}, byDate = {};
+            const crews = new Set();
+            let unassignedQty = 0;
+            const bucket = (group, name, crew) => {
+                const g = group[name] || (group[name] = {});
+                return g[crew] || (g[crew] = blank());
+            };
+            const crewOfSession = {};
+            sessions.forEach((ses, key) => {
+                const entries = Object.entries(ses.qtyByCrew).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+                if (!entries.length) { unassignedQty += ses.qty; return; }
+                const crew = entries[0][0];
+                crewOfSession[key] = crew;
+                crews.add(crew);
+                let target = 0;
+                Object.entries(ses.hours).forEach(([hour, models]) => {
+                    const sum = Object.values(models).reduce((a, q) => a + q, 0);
+                    const cap = Object.entries(models).reduce((a, [m, q]) => a + (q / sum) * capFor(ses.line, m), 0);
+                    target += cap * multiplierFor(Number(hour));
+                });
+                const activeHours = Object.keys(ses.hours).length;
+                [total[crew] || (total[crew] = blank()), bucket(byLine, ses.line, crew), bucket(byShift, ses.shift, crew), bucket(byDate, ses.date, crew)]
+                    .forEach(st => {
+                        st.sessions++;
+                        st.qty += ses.qty;
+                        st.activeHours += activeHours;
+                        st.target += target;
+                    });
+                if (byDate[ses.date][crew].shifts) byDate[ses.date][crew].shifts.add(ses.shift);
+                else byDate[ses.date][crew].shifts = new Set([ses.shift]);
+            });
+
+            (downtime || []).forEach(r => {
+                const crew = crewOfSession[`${r.prodDate}|${r.shift}|${r.line}`];
+                if (!crew) return;
+                [total[crew], byLine[r.line] && byLine[r.line][crew], byShift[r.shift] && byShift[r.shift][crew], byDate[r.prodDate] && byDate[r.prodDate][crew]]
+                    .forEach(st => {
+                        if (!st) return;
+                        if (r.changeover) { st.changeovers++; st.changeoverMin += r.lostMin || 0; }
+                        else st.downtimeMin += r.lostMin || 0;
+                    });
+            });
+
+            return { crews: [...crews].sort(), total, byLine, byShift, byDate, unassignedQty };
+        }
+
+        function crewMetrics(st) {
+            if (!st || !st.sessions) return null;
+            return {
+                eff: st.target > 0 ? (st.qty / st.target) * 100 : null,
+                qty: st.qty,
+                perSession: st.qty / st.sessions,
+                perHour: st.activeHours ? st.qty / st.activeHours : null,
+                downtimePerSession: st.downtimeMin / st.sessions,
+                changeoverAvg: st.changeovers ? st.changeoverMin / st.changeovers : null,
+                changeovers: st.changeovers,
+                sessions: st.sessions
+            };
+        }
+
+        function setCrewCompareTab(tab) {
+            crewCompareTab = tab;
+            renderCrewComparison();
+        }
+
+        function renderCrewComparison() {
+            const card = document.getElementById('crew-compare-card');
+            if (!card) return;
+            const startDate = els.filterStartDate.value;
+            const endDate = els.filterEndDate.value || startDate;
+            const activeShift = els.filterShift.value;
+            const activeLine = els.filterLine ? els.filterLine.value : 'All';
+            setRangeLabel('crew-compare-range-label', startDate, endDate);
+            document.querySelectorAll('#crew-compare-tabs button').forEach(btn => {
+                const active = btn.dataset.tab === crewCompareTab;
+                btn.classList.toggle('bg-white', active);
+                btn.classList.toggle('text-indigo-600', active);
+                btn.classList.toggle('shadow-sm', active);
+                btn.classList.toggle('text-slate-500', !active);
+            });
+
+            const scans = processedScans.filter(s => s.status.toUpperCase() === 'OK' &&
+                s.prodDate >= startDate && s.prodDate <= endDate &&
+                (activeShift === 'All' || s.shift === activeShift) &&
+                (activeLine === 'All' || s.line === activeLine));
+            const downtime = crewDowntimeRecords(startDate, endDate, activeShift, activeLine);
+            const capFor = (line, model) => {
+                const info = findCapacityInfo(line, model);
+                return info ? (capacityMode === 'planning' ? info.planning : info.max) : barcodeTargetSpeed;
+            };
+            const data = computeCrewComparisonCore(scans, downtime, capFor, getDowntimeMultiplier);
+
+            const verdictEl = document.getElementById('crew-compare-verdict');
+            const metricsEl = document.getElementById('crew-compare-metrics');
+            const breakdownEl = document.getElementById('crew-compare-breakdown');
+            if (!data.crews.length) {
+                verdictEl.innerHTML = '';
+                breakdownEl.innerHTML = '';
+                metricsEl.innerHTML = `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">${
+                    loadError ? loadError
+                    : !processedScans.length ? 'กำลังโหลดข้อมูล…'
+                    : !crewColumnFound ? 'แท็บ Log ของ Barcode Record ไม่มีคอลัมน์ชื่อกะ A/B จึงเปรียบเทียบไม่ได้'
+                    : scans.length ? 'สแกนในช่วงที่เลือกยังไม่ได้ระบุกะ A/B' : 'ไม่มีข้อมูลการผลิตในช่วงวันที่ที่เลือก'}</p>`;
+                return;
+            }
+
+            const crews = data.crews;
+            const colorOf = crew => CREW_COLORS[crews.indexOf(crew) % CREW_COLORS.length];
+            const m = {};
+            crews.forEach(c => { m[c] = crewMetrics(data.total[c]); });
+            const fmt = (v, d = 0) => v === null || v === undefined || !isFinite(v) ? '-' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+            // สรุปว่าทีมไหนดีกว่า (ตาม Eff%)
+            const ranked = crews.filter(c => m[c].eff !== null).sort((a, b) => m[b].eff - m[a].eff);
+            if (ranked.length >= 2) {
+                const [best, second] = ranked;
+                const gap = m[best].eff - m[second].eff;
+                verdictEl.innerHTML = gap < 1
+                    ? `<div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">⚖️ กะ ${escapeHtml(best)} และกะ ${escapeHtml(second)} ทำได้ใกล้เคียงกัน (Eff ต่างกันไม่ถึง 1%)</div>`
+                    : `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">🏆 กะ ${escapeHtml(best)} ทำได้ดีกว่า · Eff ${fmt(m[best].eff, 1)}% เทียบกับกะ ${escapeHtml(second)} ${fmt(m[second].eff, 1)}% (สูงกว่า ${fmt(gap, 1)}%)</div>`;
+            } else {
+                verdictEl.innerHTML = `<div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">มีข้อมูลกะ ${crews.map(escapeHtml).join(', ')} เท่านั้นในช่วงที่เลือก</div>`;
+            }
+
+            // ตารางตัวชี้วัด: ไฮไลต์ทีมที่ดีที่สุดของแต่ละแถว
+            const rows = [
+                ['Eff %', 'eff', 1, true, '%', 'ยอดจริง ÷ เป้าหมายตาม Capacity ของรุ่นที่ผลิต ในชั่วโมงที่มีสแกน (หักเวลาพัก)'],
+                ['ยอดผลิตเฉลี่ยต่อรอบงาน (ชิ้น)', 'perSession', 0, true, '', '1 รอบงาน = 1 ไลน์ × 1 กะ × 1 วัน'],
+                ['ความเร็วเฉลี่ย (ชิ้น/ชม.)', 'perHour', 0, true, '', 'ยอดผลิต ÷ ชั่วโมงที่มีสแกน'],
+                ['เวลาเปลี่ยนรุ่นเฉลี่ย (นาที/ครั้ง)', 'changeoverAvg', 0, false, '', ''],
+                ['ยอดผลิตรวม (ชิ้น)', 'qty', 0, null, '', ''],
+                ['จำนวนรอบงาน', 'sessions', 0, null, '', ''],
+                ['จำนวนครั้งที่เปลี่ยนรุ่น', 'changeovers', 0, null, '', '']
+            ];
+            metricsEl.innerHTML = `
+                <div class="overflow-x-auto rounded-xl border border-slate-100 shadow-sm">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-50 text-slate-500"><tr>
+                            <th class="p-3 font-semibold">ตัวชี้วัด</th>
+                            ${crews.map(c => `<th class="p-3 text-right font-black text-sm ${colorOf(c)}">กะ ${escapeHtml(c)}</th>`).join('')}
+                        </tr></thead>
+                        <tbody class="divide-y divide-slate-100 font-medium">
+                            ${rows.map(([label, key, d, higherBetter, unit, hint]) => {
+                                const vals = crews.map(c => m[c][key]);
+                                const valid = vals.filter(v => v !== null && isFinite(v));
+                                const best = higherBetter === null || valid.length < 2 || Math.max(...valid) === Math.min(...valid) ? null
+                                    : (higherBetter ? Math.max(...valid) : Math.min(...valid));
+                                return `<tr>
+                                    <td class="p-3 text-slate-600" ${hint ? `title="${escapeHtml(hint)}"` : ''}>${escapeHtml(label)}</td>
+                                    ${vals.map(v => `<td class="p-3 text-right font-mono ${best !== null && v === best ? 'text-emerald-700 font-black bg-emerald-50/60' : 'text-slate-700'}">${best !== null && v === best ? '🏆 ' : ''}${fmt(v, d)}${v !== null && isFinite(v) ? unit : ''}</td>`).join('')}
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                ${data.unassignedQty > 0 ? `<p class="text-[11px] text-amber-700">ไม่นับ ${data.unassignedQty.toLocaleString()} ชิ้นที่ไม่ได้ระบุกะ A/B</p>` : ''}`;
+
+            // ตารางแยกกลุ่มตามแท็บ
+            const group = crewCompareTab === 'shift' ? data.byShift : crewCompareTab === 'date' ? data.byDate : data.byLine;
+            const groupLabel = crewCompareTab === 'shift' ? 'กะเช้า/ดึก' : crewCompareTab === 'date' ? 'วันผลิต' : 'ไลน์';
+            const nameOf = name => crewCompareTab === 'shift' ? (name === 'Night' ? '🌙 ดึก' : '☀️ เช้า')
+                : crewCompareTab === 'date' ? formatThaiDate(name)
+                : (name === '-' ? 'ไม่ระบุไลน์' : `Line ${escapeHtml(name)}`);
+            const names = Object.keys(group).sort((a, b) => crewCompareTab === 'date' ? b.localeCompare(a) : a.localeCompare(b, 'th', { numeric: true }));
+            breakdownEl.innerHTML = `
+                <div data-row-limit class="overflow-x-auto overflow-y-auto rounded-xl border border-slate-100 shadow-sm">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-50 text-slate-500 sticky top-0 z-10">
+                            <tr>
+                                <th class="p-3 font-semibold" rowspan="2">${groupLabel}</th>
+                                ${crews.map(c => `<th class="p-2 text-center font-black ${colorOf(c)} border-l border-slate-100" colspan="3">กะ ${escapeHtml(c)}</th>`).join('')}
+                            </tr>
+                            <tr>
+                                ${crews.map(() => `<th class="p-2 text-right font-semibold border-l border-slate-100">Eff %</th><th class="p-2 text-right font-semibold">ชิ้น/ชม.</th><th class="p-2 text-right font-semibold">ยอด</th>`).join('')}
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 font-medium">
+                            ${names.map(name => {
+                                const per = {};
+                                crews.forEach(c => { per[c] = crewMetrics(group[name][c]); });
+                                const effs = crews.map(c => per[c] && per[c].eff).filter(v => v !== null && v !== undefined);
+                                const bestEff = effs.length >= 2 ? Math.max(...effs) : null;
+                                const shiftsNote = c => crewCompareTab === 'date' && group[name][c] && group[name][c].shifts
+                                    ? ` <span class="text-[10px] text-slate-400">${[...group[name][c].shifts].map(sh => sh === 'Night' ? '🌙' : '☀️').join('')}</span>` : '';
+                                return `<tr>
+                                    <td class="p-3 font-bold text-slate-700 whitespace-nowrap">${nameOf(name)}</td>
+                                    ${crews.map(c => {
+                                        const x = per[c];
+                                        if (!x) return '<td class="p-2 text-center text-slate-300 border-l border-slate-100" colspan="3">-</td>';
+                                        const win = bestEff !== null && x.eff === bestEff;
+                                        return `<td class="p-2 text-right font-mono border-l border-slate-100 ${win ? 'text-emerald-700 font-black' : effTextClass(x.eff)}">${win ? '🏆 ' : ''}${fmt(x.eff, 1)}%${shiftsNote(c)}</td>
+                                            <td class="p-2 text-right font-mono text-slate-600">${fmt(x.perHour)}</td>
+                                            <td class="p-2 text-right font-mono text-slate-600">${fmt(x.qty)}</td>`;
+                                    }).join('')}
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>`;
+        }
+
+        function effTextClass(eff) {
+            return eff === null || eff === undefined ? 'text-slate-400' : eff < 80 ? 'text-rose-600' : eff < 95 ? 'text-amber-600' : 'text-emerald-600';
+        }
+
+        // แปลงแถวจากแท็บ Log ด้วยกติกาเดียวกับ parseRawLogs ของ barcode.html
+        // (ScanGroupID เดียวกัน = สแกนครั้งเดียว จำนวนแถว = จำนวนชิ้น · แถวเก่า barcode + เวลาซ้ำ = ซ้ำ)
+        function parseLogRows(rows) {
+            const crewKey = rows.length ? findCrewColumn(Object.keys(rows[0])) : null;
+            crewColumnFound = !!crewKey;
+            const scans = [];
+            const marks = [];
+            const byGroupId = new Map();
+            const legacySeen = new Set();
+            rows.forEach(row => {
+                const dateTimeRaw = String(row['Date/Time'] || '').trim();
+                if (!dateTimeRaw || dateTimeRaw.toLowerCase() === 'date/time') return;
+                const parts = dateTimeRaw.split(' ');
+                if (parts.length < 2) return;
+                const mapping = getProductionDateAndShift(parts[0], parts[1]);
+                const [cDay, cMonth, cYearBE] = parts[0].split('/').map(Number);
+                const pTime = parts[1].split(':').map(Number);
+                const ts = new Date(cYearBE - 543, cMonth - 1, cDay, pTime[0], pTime[1] || 0, pTime[2] || 0).getTime();
+                const model = String(row['Model'] || '-').trim();
+                const status = String(row['Status'] || 'OK').trim();
+                const line = String(row['Line'] || '-').trim();
+                if (status.toUpperCase() === 'CHANGEOVER') {
+                    marks.push({ ts, line, toModel: model });
+                    return;
+                }
+                if (status.toUpperCase() !== 'OK') return;
+                const scan = {
+                    prodDate: mapping.prodDateStr, shift: mapping.shift, hour: mapping.hour,
+                    model, status, line, ts,
+                    crew: crewKey ? normalizeCrewName(row[crewKey]) : ''
+                };
+                const groupId = String(row['ScanGroupID'] || '').trim();
+                if (groupId) {
+                    const g = byGroupId.get(groupId);
+                    if (g) g.qty++;
+                    else { scan.qty = 1; byGroupId.set(groupId, scan); }
+                } else {
+                    const key = `${row['Barcode'] || '-'}_${dateTimeRaw}`;
+                    if (legacySeen.has(key)) return;
+                    legacySeen.add(key);
+                    scan.qty = getScanQuantity(model);
+                    scans.push(scan);
+                }
+            });
+            byGroupId.forEach(scan => scans.push(scan));
+            scans.sort((a, b) => b.ts - a.ts);
+            processedScans = scans;
+            changeoverMarks = marks;
+        }
+
+        function toLocalDateKey(d) {
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function formatThaiDate(isoDate) {
+            const [y, m, d] = String(isoDate).split('-').map(Number);
+            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            return `${d} ${months[m - 1]} ${y + 543}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        }
+
+        function setRangeLabel(elementId, startDate, endDate) {
+            const el = document.getElementById(elementId);
+            if (!el || !startDate) return;
+            el.textContent = startDate === endDate ? formatThaiDate(startDate) : `${formatThaiDate(startDate)} - ${formatThaiDate(endDate)}`;
+        }
+
+        function fillLineOptions() {
+            const sel = els.filterLine;
+            const current = sel.value;
+            const lines = [...new Set(processedScans.map(s => s.line).filter(l => l && l !== '-'))]
+                .sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+            sel.innerHTML = '<option value="All">ทุกไลน์</option>' + lines.map(l => `<option value="${escapeHtml(l)}">Line ${escapeHtml(l)}</option>`).join('');
+            sel.value = lines.includes(current) ? current : 'All';
+        }
+
+        // เวลาเปลี่ยนรุ่นจากสแกน (ชุดเดียวกับการ์ด Downtime หมวดเปลี่ยนรุ่นใน Dashboard)
+        function crewDowntimeRecords(startDate, endDate, shift, line) {
+            return computeChangeoverEvents({ startDate, endDate, shift, line, model: 'All' })
+                .map(e => ({ prodDate: e.prodDate, shift: e.shift, line: e.line, lostMin: e.lostMin, changeover: true }));
+        }
+
+        function render() {
+            renderCrewComparison();
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function fetchText(url) {
+            return fetch(url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now()).then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.text();
+            });
+        }
+
+        function loadData() {
+            const barcodeCsv = buildGoogleSheetCsvUrl(barcodeSheetUrl, extractGidFromUrl(barcodeSheetUrl));
+            const capacityCsv = buildGoogleSheetCsvUrl(oeeSheetUrl, CAPACITY_GID);
+            return Promise.all([fetchText(barcodeCsv), fetchText(capacityCsv).catch(() => '')])
+                .then(([barcodeText, capacityText]) => {
+                    if (capacityText) parseCapacitySheet(Papa.parse(capacityText, { header: false, skipEmptyLines: true }).data);
+                    parseLogRows(Papa.parse(barcodeText, { header: true, skipEmptyLines: true }).data);
+                    loadError = '';
+                    els.lastUpdated.textContent = `อัปเดต ${new Date().toLocaleTimeString()}`;
+                })
+                .catch(err => {
+                    console.warn('Load failed', err);
+                    loadError = 'โหลดข้อมูลจาก Google Sheet ไม่สำเร็จ ตรวจการแชร์ไฟล์หรือการเชื่อมต่อ';
+                    els.lastUpdated.textContent = 'โหลดไม่สำเร็จ';
+                })
+                .then(() => { fillLineOptions(); render(); });
+        }
+
+        function init() {
+            els.filterStartDate = document.getElementById('f-start');
+            els.filterEndDate = document.getElementById('f-end');
+            els.filterLine = document.getElementById('f-line');
+            els.filterShift = document.getElementById('f-shift');
+            els.lastUpdated = document.getElementById('last-updated');
+            const params = new URLSearchParams(location.search);
+            const today = new Date();
+            const from = new Date(today);
+            from.setDate(from.getDate() - (parseInt(params.get('days')) || DEFAULT_RANGE_DAYS) + 1);
+            els.filterStartDate.value = toLocalDateKey(from);
+            els.filterEndDate.value = toLocalDateKey(today);
+            if (params.get('line')) els.filterLine.innerHTML = `<option value="${escapeHtml(params.get('line'))}">Line ${escapeHtml(params.get('line'))}</option>`;
+            if (window.lucide) lucide.createIcons();
+
+            fetch('config.json?_t=' + Date.now()).then(res => res.json()).then(config => {
+                const isManual = localStorage.getItem('job_tracker_is_manually_configured') === 'true';
+                if (config && config.barcodeSheetUrl && !isManual) barcodeSheetUrl = config.barcodeSheetUrl;
+                if (config && config.barcodeTargetSpeed && !isManual) barcodeTargetSpeed = parseInt(config.barcodeTargetSpeed) || 100;
+            }).catch(() => {}).then(loadData);
+            setInterval(loadData, REFRESH_MS);
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
