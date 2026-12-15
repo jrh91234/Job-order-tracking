@@ -20,6 +20,7 @@ Update this file whenever a new major folder or service is added.
 - `gas_sync_incidents.js`: ซอร์สของโปรเจกต์ Apps Script ฝั่งบันทึกเหตุการณ์ (แยกอิสระ)
 - `gas_cleanup_incidents.js`: เครื่องมือล้างแถวเสียในชีต มี dry run ให้ตรวจก่อนลบเสมอ
 - `barcode.html`, `index.html`: หน้าจอผู้ใช้ทั้งหมด (แต่ละไฟล์รวม HTML/CSS/JS ไว้ในตัว)
+- `crew.html`: หน้าเปรียบเทียบกะ (ทีม) A / B แยกจาก `barcode.html` ให้เปิดเร็ว ฟังก์ชันที่คัดลอกจาก `barcode.html` ต้องตรงกัน (`tests/crew-compare.test.cjs` ตรวจ)
 - `dashboard.html`: หน้า Efficiency (OEE) เดิม เลิกใช้แล้ว เปิดแล้วจะส่งต่อไป `barcode.html` ทันที
 - `config.json`: ค่าตั้งต้นที่หน้าจอดึงไปใช้ รวมถึง URL ของ Web App ฝั่งบันทึกเหตุการณ์
 
