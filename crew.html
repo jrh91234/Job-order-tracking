@@ -81,6 +81,7 @@
                     <button type="button" data-tab="date" onclick="setCrewCompareTab('date')" class="px-2.5 py-1 rounded-md">รายวัน</button>
                 </div>
             </div>
+            <div id="crew-leaders" class="flex flex-wrap items-center gap-3 text-xs"></div>
             <div id="crew-compare-verdict"></div>
             <div id="crew-compare-metrics" class="space-y-2"></div>
             <div id="crew-compare-breakdown"></div>
@@ -107,6 +108,11 @@
         let changeoverMarks = [];
         let modelCycleSecondsCache = {};
         let crewColumnFound = false;
+        // ชื่อหัวหน้าทีมของแต่ละกะ: ค่าจาก config.json (crewLeaders) ใช้ทุกเครื่อง ที่กรอกบนหน้านี้เก็บในเครื่องนี้และใช้แทน
+        const CREW_LEADERS_KEY = 'job_tracker_crew_leaders';
+        let configCrewLeaders = {};
+        let localCrewLeaders = {};
+        try { localCrewLeaders = JSON.parse(localStorage.getItem(CREW_LEADERS_KEY) || '{}') || {}; } catch (e) { localCrewLeaders = {}; }
         let loadError = '';
         const els = {};
 
@@ -598,6 +604,7 @@
                 return info ? (capacityMode === 'planning' ? info.planning : info.max) : barcodeTargetSpeed;
             };
             const data = computeCrewComparisonCore(scans, downtime, capFor, getDowntimeMultiplier);
+            if (typeof renderCrewLeaderInputs === 'function') renderCrewLeaderInputs(data.crews);
 
             const verdictEl = document.getElementById('crew-compare-verdict');
             const metricsEl = document.getElementById('crew-compare-metrics');
@@ -625,8 +632,8 @@
                 const [best, second] = ranked;
                 const gap = m[best].eff - m[second].eff;
                 verdictEl.innerHTML = gap < 1
-                    ? `<div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">⚖️ กะ ${escapeHtml(best)} และกะ ${escapeHtml(second)} ทำได้ใกล้เคียงกัน (Eff ต่างกันไม่ถึง 1%)</div>`
-                    : `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">🏆 กะ ${escapeHtml(best)} ทำได้ดีกว่า · Eff ${fmt(m[best].eff, 1)}% เทียบกับกะ ${escapeHtml(second)} ${fmt(m[second].eff, 1)}% (สูงกว่า ${fmt(gap, 1)}%)</div>`;
+                    ? `<div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">⚖️ ${crewLabel(best)} และ${crewLabel(second)} ทำได้ใกล้เคียงกัน (Eff ต่างกันไม่ถึง 1%)</div>`
+                    : `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">🏆 ${crewLabel(best)} ทำได้ดีกว่า · Eff ${fmt(m[best].eff, 1)}% เทียบกับ${crewLabel(second)} ${fmt(m[second].eff, 1)}% (สูงกว่า ${fmt(gap, 1)}%)</div>`;
             } else {
                 verdictEl.innerHTML = `<div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700">มีข้อมูลกะ ${crews.map(escapeHtml).join(', ')} เท่านั้นในช่วงที่เลือก</div>`;
             }
@@ -646,7 +653,7 @@
                     <table class="w-full text-left border-collapse text-xs">
                         <thead class="bg-slate-50 text-slate-500"><tr>
                             <th class="p-3 font-semibold">ตัวชี้วัด</th>
-                            ${crews.map(c => `<th class="p-3 text-right font-black text-sm ${colorOf(c)}">กะ ${escapeHtml(c)}</th>`).join('')}
+                            ${crews.map(c => `<th class="p-3 text-right font-black text-sm ${colorOf(c)}">${crewLabel(c)}</th>`).join('')}
                         </tr></thead>
                         <tbody class="divide-y divide-slate-100 font-medium">
                             ${rows.map(([label, key, d, higherBetter, unit, hint]) => {
@@ -677,7 +684,7 @@
                         <thead class="bg-slate-50 text-slate-500 sticky top-0 z-10">
                             <tr>
                                 <th class="p-3 font-semibold" rowspan="2">${groupLabel}</th>
-                                ${crews.map(c => `<th class="p-2 text-center font-black ${colorOf(c)} border-l border-slate-100" colspan="3">กะ ${escapeHtml(c)}</th>`).join('')}
+                                ${crews.map(c => `<th class="p-2 text-center font-black ${colorOf(c)} border-l border-slate-100" colspan="3">${crewLabel(c)}</th>`).join('')}
                             </tr>
                             <tr>
                                 ${crews.map(() => `<th class="p-2 text-right font-semibold border-l border-slate-100">Eff %</th><th class="p-2 text-right font-semibold">ชิ้น/ชม.</th><th class="p-2 text-right font-semibold">ยอด</th>`).join('')}
@@ -797,6 +804,37 @@
                 .map(e => ({ prodDate: e.prodDate, shift: e.shift, line: e.line, lostMin: e.lostMin, changeover: true }));
         }
 
+        function crewLeaderName(crew) {
+            return String((localCrewLeaders[crew] ?? configCrewLeaders[crew]) || '').trim();
+        }
+
+        // "กะ A" ตามด้วยชื่อหัวหน้าทีม (ถ้ามี)
+        function crewLabel(crew) {
+            const leader = crewLeaderName(crew);
+            return `กะ ${escapeHtml(crew)}${leader ? ` <span class="font-semibold">· ${escapeHtml(leader)}</span>` : ''}`;
+        }
+
+        function setCrewLeader(crew, name) {
+            localCrewLeaders[crew] = String(name || '').trim();
+            try { localStorage.setItem(CREW_LEADERS_KEY, JSON.stringify(localCrewLeaders)); } catch (e) {}
+            render();
+        }
+
+        // ช่องกรอกชื่อหัวหน้าทีม สร้างใหม่เฉพาะเมื่อรายชื่อกะเปลี่ยน ไม่ให้ช่องที่กำลังพิมพ์หายตอนรีเฟรช
+        function renderCrewLeaderInputs(crews) {
+            const el = document.getElementById('crew-leaders');
+            const list = crews.length ? crews : ['A', 'B'];
+            const sig = list.join('|');
+            if (el.dataset.crews === sig) return;
+            el.dataset.crews = sig;
+            el.innerHTML = `<span class="font-bold text-slate-500">หัวหน้าทีม</span>` + list.map(c => `
+                <label class="flex items-center gap-1.5">
+                    <span class="font-black ${CREW_COLORS[list.indexOf(c) % CREW_COLORS.length]}">กะ ${escapeHtml(c)}</span>
+                    <input type="text" value="${escapeHtml(crewLeaderName(c))}" placeholder="ชื่อหัวหน้าทีม" onchange="setCrewLeader('${escapeHtml(c)}', this.value)"
+                        class="w-40 p-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                </label>`).join('');
+        }
+
         function render() {
             renderCrewComparison();
             if (window.lucide) lucide.createIcons();
@@ -846,6 +884,7 @@
                 const isManual = localStorage.getItem('job_tracker_is_manually_configured') === 'true';
                 if (config && config.barcodeSheetUrl && !isManual) barcodeSheetUrl = config.barcodeSheetUrl;
                 if (config && config.barcodeTargetSpeed && !isManual) barcodeTargetSpeed = parseInt(config.barcodeTargetSpeed) || 100;
+                if (config && config.crewLeaders && typeof config.crewLeaders === 'object') configCrewLeaders = config.crewLeaders;
             }).catch(() => {}).then(loadData);
             setInterval(loadData, REFRESH_MS);
         }

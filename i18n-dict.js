@@ -1453,4 +1453,7 @@ window.I18N_DICT = {
     "เปรียบเทียบกะ": ["Crew comparison", "班组对比"],
     "โหลดข้อมูลจาก Google Sheet ไม่สำเร็จ ตรวจการแชร์ไฟล์หรือการเชื่อมต่อ": ["Could not load data from Google Sheet. Check file sharing or the connection", "无法从 Google Sheet 加载数据，请检查文件共享或网络连接"],
     "โหลดไม่สำเร็จ": ["Load failed", "加载失败"],
+    "เทียบกับ": ["compared with", "相比"],
+    "หัวหน้าทีม": ["Team leader", "班组长"],
+    "ชื่อหัวหน้าทีม": ["Team leader name", "班组长姓名"],
 };
