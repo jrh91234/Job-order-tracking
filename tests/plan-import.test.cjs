@@ -49,7 +49,7 @@ const HEAD = ['ประทับเวลา', 'โปรดยืนยัน�
 const FORMULA_COLS = [3, 5, 9, 11, 12, 13];
 function fakeSheet(jobs, spareRows) {
   const blank = f => Array.from({ length: 17 }, (_, i) => (f && FORMULA_COLS.includes(i + 1) ? '=f' : ''));
-  const rows = [HEAD.concat(Array(9).fill(''))];
+  const rows = [HEAD.concat(Array(8).fill(''), 'Status')];
   jobs.forEach(j => { const r = blank(true); if (j) [r[3], r[6], r[7]] = j; rows.push(r); });
   for (let i = 0; i < spareRows; i++) rows.push(blank(true));
   const range = (r, c, h = 1, w = 1) => ({
@@ -65,6 +65,8 @@ function fakeSheet(jobs, spareRows) {
   });
   return {
     rows, getRange: range, getLastRow: () => rows.length, getMaxRows: () => rows.length,
+    getLastColumn: () => rows[0].reduce((n, v, i) => (v ? i + 1 : n), 0), getMaxColumns: () => rows[0].length,
+    insertColumnsAfter: (_, n) => rows.forEach(r => { for (let i = 0; i < n; i++) r.push(''); }),
     insertRowsAfter: (_, n) => { for (let i = 0; i < n; i++) rows.push(blank(false)); }
   };
 }
@@ -109,6 +111,17 @@ const order = (n, model = 'S9HCL16', qty = 10) => ({ jobNo: `MO-20261224-00${n}`
   assert.equal(JSON.stringify(sheet.rows), before);
   sheet.rows[0][6] = 'Line';
   assert.equal(script(sheet).add([order(3333)]).result, 'invalid');
+}
+{ // ค่า Box / Cover ที่คนแก้: สร้างคอลัมน์ต่อท้ายครั้งแรก ครั้งต่อไปใช้คอลัมน์เดิม และไม่แตะแถวเดิม
+  const sheet = fakeSheet([['MO-20261224-002222', 'B', 5]], 6);
+  const { add } = script(sheet);
+  add([order(3333)]);
+  assert.equal(sheet.rows[0].length, 17, 'ไม่มีการแก้ ไม่ต้องสร้างคอลัมน์');
+  add([{ ...order(4444), box: 'jr' }, { ...order(5555), box: '=x' }]);
+  add([{ ...order(6666), box: 'cust', cover: 'jr' }]);
+  assert.deepEqual(sheet.rows[0].slice(16), ['Status', 'Box', 'Cover']);
+  assert.deepEqual(sheet.rows.slice(1, 6).map(r => [r[17], r[18]]), [['', ''], ['', ''], ['JR', ''], ['', ''], ['ลูกค้า', 'JR']]);
+  assert.equal(add([]).boxEdit, true);
 }
 { // ไม่แย่งคำขออื่นของหน้าลงยอด
   const { ctx, event } = script(fakeSheet([], 1));

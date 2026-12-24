@@ -1498,4 +1498,6 @@ window.I18N_DICT = {
     "ข้อมูลไม่ถูกต้อง ไม่ได้ลง": ["Invalid, not added", "数据无效，未添加"],
     "จะขึ้นในรายการ Job ภายในไม่กี่นาที": ["It will appear in the job list within a few minutes", "几分钟内会显示在工单列表中"],
     "บันทึกไม่สำเร็จ": ["Save failed", "保存失败"],
+    "แก้เอง": ["Edited manually", "手动修改"],
+    "ไม่มีข้อมูล": ["No data", "无数据"],
 };

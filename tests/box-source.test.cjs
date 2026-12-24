@@ -14,7 +14,7 @@ function extract(name) {
 const ctx = { boxSourceData: null, boxVariantsByModel: {} };
 vm.createContext(ctx);
 vm.runInContext(html.match(/const JR_ONLY_MODEL = .*;/)[0], ctx);
-vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'computeBoxVariants', 'modelWithBoxSuffix', 'jobModelLabel', 'boxSourceHtml'].map(extract).join('\n'), ctx);
+vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'readBoxMark', 'boxInfoOf', 'computeBoxVariants', 'modelWithBoxSuffix', 'jobModelLabel', 'boxSourceHtml'].map(extract).join('\n'), ctx);
 
 const source = {
   parts: {
@@ -53,4 +53,13 @@ assert.deepEqual([
   { jobNo: 'MO-1', model: 'S9HCL16' }, { jobNo: 'MO-2', model: 'S9HCL16' }, { jobNo: 'MO-1', model: 'QO3-250EZ42G/SN-S' },
   { jobNo: 'MO-2', model: 'SDVS3100EZ18G/S' }, { jobNo: 'MO-4', model: 'X' }, { jobNo: 'MO-9', model: 'X' }, { jobNo: 'MO-1', model: 'QWKDE3100EZ12' }
 ].map(j => ctx.jobModelLabel(j)), ['S9HCL16-S', 'S9HCL16-S-J', 'QO3-250EZ42G/SN-S', 'SDVS3100EZ18G/S-S-J', 'X', 'X', 'QWKDE3100EZ12-S-J']);
+// ค่าที่คนแก้ในแท็บ Plan ชนะค่าอัตโนมัติ (รวมกติกา QWKDE)
+assert.deepEqual(['JR', ' jr ', 'ลูกค้า', 'ของลูกค้า', '', undefined, 'x'].map(ctx.readBoxMark), ['jr', 'jr', 'cust', 'cust', '', '', '']);
+const fixed = o => { const i = ctx.boxInfoOf(source, o); return [i.box, i.cover, !!i.fixed]; };
+assert.deepEqual(fixed({ jobNo: 'MO-1', model: 'S9' }), ['cust', 'cust', false]);
+assert.deepEqual(fixed({ jobNo: 'MO-1', model: 'S9', boxFix: 'jr' }), ['jr', 'cust', true]);
+assert.deepEqual(fixed({ jobNo: 'MO-2', model: 'QWKDE1', coverFix: 'cust' }), ['jr', 'cust', true]);
+assert.deepEqual(fixed({ jobNo: 'MO-9', model: 'S9', boxFix: 'cust' }), ['cust', '', true], 'ไม่มีข้อมูล Part ก็แก้ได้');
+assert.equal(ctx.jobModelLabel({ jobNo: 'MO-1', model: 'S9', boxFix: 'jr' }), 'S9-S-J');
+assert.match(ctx.boxSourceHtml({ jobNo: 'MO-1', model: 'Z', boxFix: 'jr' }), /แก้เอง/);
 console.log('box-source tests passed');
