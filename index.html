@@ -381,6 +381,8 @@
 
         // Box / Cover ของแต่ละ Order มาจากไหน (JR ทำเอง / ของลูกค้า) สร้างจาก PPBOM ใน repo OnHand-Inventory-Planner
         const BOX_SOURCE_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/seed-deltas/box-source.json';
+        // ตระกูลที่ Box / Cover เป็นของ JR ทั้งหมด ไม่ว่ารหัส Part จะขึ้นต้นด้วยอะไร
+        const JR_ONLY_MODEL = /^QWKDE/;
         const BOX_SOURCE_CACHE_KEY = 'job_tracker_box_source';
 
         const MOCK_DATA = [
@@ -501,10 +503,11 @@
 
         // บาง Job พิมพ์เลขที่เป็น M0- (เลขศูนย์) ให้ถือเป็น MO-
         // คืน { box, cover, parts } โดย box / cover เป็น 'jr' | 'cust' | 'mix' | '' หรือ null ถ้าไม่พบ Order นี้
-        function getBoxSource(source, jobNo) {
+        function getBoxSource(source, jobNo, model) {
             const order = source && source.orders[String(jobNo || '').trim().toUpperCase().replace(/^M0-/, 'MO-')];
             if (!order) return null;
-            const parts = order.parts.map(code => ({ code, ...source.parts[code] })).filter(p => p.kind);
+            const jrOnly = JR_ONLY_MODEL.test(modelKeyOf(model));
+            const parts = order.parts.map(code => ({ code, ...source.parts[code], ...(jrOnly ? { source: 'jr' } : {}) })).filter(p => p.kind);
             const of = kind => {
                 const set = new Set(parts.filter(p => p.kind === kind).map(p => p.source));
                 return set.size > 1 ? 'mix' : ([...set][0] || '');
@@ -516,7 +519,7 @@
         function computeBoxVariants(source, jobs) {
             const byModel = {};
             jobs.forEach(j => {
-                const info = getBoxSource(source, j.jobNo);
+                const info = getBoxSource(source, j.jobNo, j.model);
                 if (!info || !info.box) return;
                 const key = modelKeyOf(j.model);
                 (byModel[key] || (byModel[key] = new Set())).add(info.box);
@@ -525,7 +528,7 @@
         }
 
         function boxSourceHtml(job) {
-            const info = getBoxSource(boxSourceData, job.jobNo);
+            const info = getBoxSource(boxSourceData, job.jobNo, job.model);
             const variants = boxVariantsByModel[modelKeyOf(job.model)];
             const hasVariants = !!variants && variants.size > 1;
             if (!info && !hasVariants) return '';
