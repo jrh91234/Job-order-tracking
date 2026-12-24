@@ -91,6 +91,8 @@ const order = (n, model = 'S9HCL16', qty = 10) => ({ jobNo: `MO-20261224-00${n}`
   assert.deepEqual(res.invalid, ['MO-20261224-004444', 'MO-20261224-006666']);
   assert.deepEqual(sheet.rows[4].slice(3, 8), ['MO-20261224-003333', '=f', '', 'S9HCL16', 10]);
   assert.deepEqual(sheet.rows[5].slice(3, 8), ['MO-20261224-005555', '=f', '', 'QO3-100EZ18G/SN', 456]);
+  for (const i of [4, 5]) assert.ok(Math.abs(Date.now() - new Date(sheet.rows[i][0]).getTime()) < 60000, 'ต้องประทับเวลาที่ลง Plan');
+  assert.equal(sheet.rows[3][0], '', 'แถวเดิมต้องไม่ถูกแก้'); assert.equal(sheet.rows[6][0], '');
   assert.equal(sheet.rows[2][3], ''); assert.equal(sheet.rows[6][3], '');
 }
 { // แถวสูตรหมด: เพิ่มแถวและคัดลอกสูตร
