@@ -1,0 +1,20 @@
+name: KPI Apps Script (temporary)
+on:
+  push:
+    branches: [claude/friendly-cori-7gvujt]
+    paths: ['.github/workflows/tmp-kpi.yml']
+permissions:
+  contents: read
+concurrency: { group: kpi, cancel-in-progress: false }
+jobs:
+  kpi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node .github/tmp/kpi.mjs
+        env:
+          MODE: deploy
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
