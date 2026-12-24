@@ -6,11 +6,13 @@
  *   if (isPlanOrdersRequest_(e)) return addPlanOrders_(e);
  *
  * แท็บ Plan มีสูตรวางรอไว้ทุกแถว จึงเขียนเฉพาะ A (ประทับเวลา), D (Job order), G (Order model), H (Plan จำนวน)
+ * และคอลัมน์ Box / Cover ท้ายตารางเมื่อคนแก้ค่าอัตโนมัติ (ช่องว่าง = ใช้ค่าจากรหัส Part)
  * ลงแถวว่างถัดจาก Job สุดท้าย ห้ามใช้ appendRow เพราะจะไปต่อท้ายแถวที่มีแต่สูตร
  */
 var PLAN_IMPORT_SHEET_NAME = 'Plan';
 var PLAN_IMPORT_JOB = '__PLAN_IMPORT__';
 var PLAN_IMPORT_MAX = 100;
+var PLAN_BOX_LABEL = { jr: 'JR', cust: 'ลูกค้า' };
 
 // คำขอใช้ action close_job กับเลข Job ที่ไม่มีจริง เพื่อให้สคริปต์เวอร์ชันเก่าที่ยังไม่มีไฟล์นี้
 // ตอบว่า "ไม่พบ Job" เฉย ๆ แทนที่จะบันทึกเป็นแถวเสียในแท็บยอดผลิต
@@ -33,6 +35,18 @@ function planJobKey_(value) {
   return String(value || '').trim().toUpperCase().replace(/^M0-/, 'MO-');
 }
 
+// คอลัมน์ที่เก็บค่าที่คนแก้ หาจากหัวตาราง ถ้ายังไม่มีให้สร้างต่อท้าย
+function planFixColumn_(sheet, title) {
+  var last = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, last).getValues()[0];
+  for (var i = 0; i < headers.length; i++) {
+    if (String(headers[i]).trim().toLowerCase() === title.toLowerCase()) return i + 1;
+  }
+  if (last + 1 > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+  sheet.getRange(1, last + 1, 1, 1).setValues([[title]]);
+  return last + 1;
+}
+
 function addPlanOrders_(e) {
   var lock = LockService.getScriptLock();
   var hasLock = lock.tryLock(20000);
@@ -40,7 +54,7 @@ function addPlanOrders_(e) {
     if (!hasLock) return planImportOutput_({ result: 'busy', error: 'ระบบกำลังบันทึกรายการอื่นอยู่ กรุณาลองใหม่อีกครั้ง' });
 
     var orders = JSON.parse(e.postData.contents).planOrders;
-    if (!orders.length) return planImportOutput_({ result: 'ready' });
+    if (!orders.length) return planImportOutput_({ result: 'ready', boxEdit: true });
     if (orders.length > PLAN_IMPORT_MAX) return planImportOutput_({ result: 'invalid', error: 'เลือกได้ครั้งละไม่เกิน ' + PLAN_IMPORT_MAX + ' Order' });
 
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PLAN_IMPORT_SHEET_NAME);
@@ -71,7 +85,7 @@ function addPlanOrders_(e) {
       if (!ok) { invalid.push(job || '-'); return; }
       if (existing[job]) { duplicates.push(job); return; }
       existing[job] = true;
-      rows.push([job, model, qty]);
+      rows.push([job, model, qty, PLAN_BOX_LABEL[o.box] || '', PLAN_BOX_LABEL[o.cover] || '']);
       added.push(job);
     });
 
@@ -89,6 +103,10 @@ function addPlanOrders_(e) {
           });
         });
       }
+      [['Box', 3], ['Cover', 4]].forEach(function (c) {
+        if (!rows.some(function (r) { return r[c[1]]; })) return;
+        sheet.getRange(first, planFixColumn_(sheet, c[0]), rows.length, 1).setValues(rows.map(function (r) { return [r[c[1]]]; }));
+      });
       // เขียนรุ่นกับจำนวนก่อน แล้วค่อยเขียนเลข Job ถ้าสะดุดกลางทางจะไม่มี Job ที่ไม่มีรุ่น
       if (head[0].indexOf('ประทับเวลา') >= 0 || head[0].indexOf('timestamp') >= 0) {
         var now = new Date();

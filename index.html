@@ -554,11 +554,28 @@
             return { box: of('box'), cover: of('cover'), parts };
         }
 
+        // คอลัมน์ Box / Cover ในแท็บ Plan = ค่าที่คนแก้เอง ช่องว่าง = ใช้ค่าอัตโนมัติจากรหัส Part
+        function readBoxMark(value) {
+            const v = String(value || '').trim();
+            return /^jr/i.test(v) ? 'jr' : (/ลูกค้า|^cust/i.test(v) ? 'cust' : '');
+        }
+
+        function boxInfoOf(source, job) {
+            const info = getBoxSource(source, job.jobNo, job.model);
+            if (!job.boxFix && !job.coverFix) return info;
+            return {
+                box: job.boxFix || (info ? info.box : ''),
+                cover: job.coverFix || (info ? info.cover : ''),
+                parts: info ? info.parts : [],
+                fixed: true
+            };
+        }
+
         // รุ่นไหนมี Box มากกว่า 1 แบบในรายการ Job ทั้งหมด (รวมที่ปิดแล้ว)
         function computeBoxVariants(source, jobs) {
             const byModel = {};
             jobs.forEach(j => {
-                const info = getBoxSource(source, j.jobNo, j.model);
+                const info = boxInfoOf(source, j);
                 if (!info || !info.box) return;
                 const key = modelKeyOf(j.model);
                 (byModel[key] || (byModel[key] = new Set())).add(info.box);
@@ -574,12 +591,12 @@
         }
 
         function jobModelLabel(job) {
-            const info = getBoxSource(boxSourceData, job.jobNo, job.model);
+            const info = boxInfoOf(boxSourceData, job);
             return modelWithBoxSuffix(job.model, info ? info.box : '');
         }
 
         function boxSourceHtml(job) {
-            const info = getBoxSource(boxSourceData, job.jobNo, job.model);
+            const info = boxInfoOf(boxSourceData, job);
             const variants = boxVariantsByModel[modelKeyOf(job.model)];
             const hasVariants = !!variants && variants.size > 1;
             if (!info && !hasVariants) return '';
@@ -600,12 +617,12 @@
             } else if (hasVariants && !job.isClosed) {
                 note = 'รุ่นนี้มีทั้ง Box ลูกค้า และ Box JR ตรวจสอบก่อนผลิต';
             }
-            return `<div class="flex flex-wrap items-center gap-1.5 mt-2">${badge('Box', 'box')}${badge('Cover', 'cover')}</div>`
+            return `<div class="flex flex-wrap items-center gap-1.5 mt-2">${badge('Box', 'box')}${badge('Cover', 'cover')}${info && info.fixed ? '<span class="text-[11px] text-slate-500">✏️ <span>แก้เอง</span></span>' : ''}</div>`
                 + (note ? `<div class="mt-2 bg-red-50 border border-red-200 text-red-700 rounded-lg px-2 py-1.5 text-xs font-bold">⚠️ <span>${note}</span></div>` : '');
         }
 
         // ---- ดึงแผนจาก On-Hand ----
-        let planImport = { orders: null, caps: null, ready: false, checked: {}, models: {}, saving: false };
+        let planImport = { orders: null, caps: null, ready: false, boxEdit: false, checked: {}, models: {}, fix: {}, saving: false };
 
         function planJobKey(jobNo) { return String(jobNo || '').trim().toUpperCase().replace(/^M0-/, 'MO-'); }
         function capKey(model) { return String(model || '').toUpperCase().replace(/\s+/g, ''); }
@@ -680,15 +697,16 @@
             document.getElementById('plan-import-modal').classList.remove('hidden');
             document.getElementById('plan-import-search').value = '';
             document.getElementById('plan-import-all').checked = false;
-            planImport = { orders: null, caps: null, ready: false, checked: {}, models: {}, saving: false };
+            planImport = { orders: null, caps: null, ready: false, boxEdit: false, checked: {}, models: {}, fix: {}, saving: false };
             const session = planImport;
             planImportNotice('');
             renderPlanImport();
             sendPlanOrders([]).then(res => {
                 if (session !== planImport) return;
                 session.ready = !!res;
+                session.boxEdit = !!(res && res.boxEdit);
                 if (!res) planImportNotice('ยังบันทึกไม่ได้: ต้องอัปเดต Apps Script (โปรเจกต์ KPI) ก่อน ตอนนี้ดูรายการได้อย่างเดียว');
-                updatePlanImportCount();
+                renderPlanImport();
             }).catch(err => { if (session === planImport) planImportNotice(err.message); });
 
             const [orders, caps] = await Promise.allSettled([
@@ -711,13 +729,36 @@
             document.getElementById('plan-import-modal').classList.add('hidden');
         }
 
+        // ค่าอัตโนมัติจากรหัส Part และค่าหลังคนแก้
+        function planAutoBox(order) {
+            const info = getBoxSource(boxSourceData, order.mo, order.spec);
+            return { box: planBoxOwner(order), cover: info ? info.cover : '' };
+        }
+
+        function planBoxNow(order) { return { ...planAutoBox(order), ...planImport.fix[order.mo] }; }
+
+        function setPlanBox(mo, kind, value) {
+            const order = planImport.orders.find(o => o.mo === mo);
+            const fix = { ...planImport.fix[mo] };
+            if (value === planAutoBox(order)[kind]) delete fix[kind]; else fix[kind] = value;
+            planImport.fix[mo] = fix;
+            renderPlanImport();
+        }
+
         function planBoxHtml(order) {
-            const box = planBoxOwner(order);
-            if (!box) return '';
-            return box === 'jr'
-                ? '<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>JR ทำเอง</span></span>'
-                : (box === 'cust' ? '<span class="bg-amber-400 text-amber-950 px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>ของลูกค้า</span></span>'
-                    : '<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>ผสม JR + ลูกค้า</span></span>');
+            const auto = planAutoBox(order), now = planBoxNow(order), fix = planImport.fix[order.mo] || {};
+            const color = { jr: 'bg-blue-600 text-white', cust: 'bg-amber-400 text-amber-950', mix: 'bg-red-600 text-white', '': 'bg-slate-200 text-slate-600' };
+            const select = (label, kind) => {
+                const options = [['jr', 'JR ทำเอง'], ['cust', 'ของลูกค้า']];
+                if (auto[kind] === 'mix') options.unshift(['mix', 'ผสม JR + ลูกค้า']);
+                if (!auto[kind]) options.unshift(['', 'ไม่มีข้อมูล']);
+                return `<label class="${color[now[kind]]} rounded text-[11px] font-bold pl-2 pr-1 py-0.5 inline-flex items-center gap-1">${label}:
+                    <select aria-label="${label} ${order.mo}" ${planImport.boxEdit ? '' : 'disabled'} onchange="setPlanBox('${order.mo}', '${kind}', this.value)" class="bg-transparent font-bold outline-none ${planImport.boxEdit ? 'cursor-pointer' : ''} appearance-none">
+                        ${options.map(([v, t]) => `<option value="${v}" class="bg-white text-slate-800" ${v === now[kind] ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select>${planImport.boxEdit ? '<span aria-hidden="true">▾</span>' : ''}</label>`;
+            };
+            return select('Box', 'box') + select('Cover', 'cover')
+                + (fix.box || fix.cover ? '<span class="text-[11px] text-slate-500 self-center">✏️ <span>แก้เอง</span></span>' : '');
         }
 
         function planOrderRowHtml(o, reasons) {
@@ -731,7 +772,7 @@
                         <span class="text-sm font-bold text-slate-800">${Number(o.qty).toLocaleString()} <span>ตัว</span></span>
                     </div>
                     <input type="text" list="plan-import-models" value="${esc(planImport.models[o.mo])}" aria-label="ชื่อรุ่นที่จะลง Plan" oninput="planImport.models['${esc(o.mo)}'] = this.value" class="w-full mt-1 px-2 py-1.5 border border-slate-300 rounded-lg font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500">
-                    <div class="text-[11px] text-slate-500 mt-1 break-words">${esc(o.name)} · <b class="text-slate-700">${esc(modelWithBoxSuffix(planModelName(o, planImport.caps), planBoxOwner(o)) || '-')}</b></div>
+                    <div class="text-[11px] text-slate-500 mt-1 break-words">${esc(o.name)} · <b class="text-slate-700">${esc(modelWithBoxSuffix(planModelName(o, planImport.caps), planBoxNow(o).box) || '-')}</b></div>
                     <div class="flex flex-wrap gap-1.5 mt-1.5">${planBoxHtml(o)}${reasons.map(r => `<span class="bg-slate-200 text-slate-600 px-2 py-0.5 rounded text-[11px]">${r}</span>`).join('')}</div>
                 </div>
             </div>`;
@@ -777,7 +818,7 @@
             if (planImport.saving || !planImport.ready) return;
             const session = planImport;
             const orders = session.orders.filter(o => session.checked[o.mo])
-                .map(o => ({ jobNo: o.mo, model: String(session.models[o.mo] || '').trim(), qty: o.qty }));
+                .map(o => ({ jobNo: o.mo, model: String(session.models[o.mo] || '').trim(), qty: o.qty, ...session.fix[o.mo] }));
             if (!orders.length) return;
             const noModel = orders.find(o => !o.model);
             if (noModel) {
@@ -1796,6 +1837,8 @@
             let finishKey = keys.find(k => k.toLowerCase().includes('actual complete date'));
             hourlyBreakdownByJob = {};
 
+            const boxKey = keys.find(k => k.trim().toLowerCase() === 'box');
+            const coverKey = keys.find(k => k.trim().toLowerCase() === 'cover');
             rawData = data.filter(row => row[jobKey] && row[modelKey]).map((row, index) => {
                 const plan = parseInt(row[planKey]?.replace(/,/g, '') || 0);
                 const manualActual = parseInt(row[actualKey]?.replace(/,/g, '') || 0);
@@ -1840,6 +1883,8 @@
                     status: isComplete ? 'complete' : 'incomplete',
                     finishDate: row[finishKey] || '-',
                     isClosed: isClosed,
+                    boxFix: readBoxMark(row[boxKey]),
+                    coverFix: readBoxMark(row[coverKey]),
                     hourlyBreakdown: []
                 };
             });
