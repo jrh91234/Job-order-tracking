@@ -25,8 +25,20 @@ Apps Script รวมทุกไฟล์ในโปรเจกต์เด�
 | เขียนลงแท็บ | `ยอดผลิต` |
 | Web App URL | `https://script.google.com/macros/s/AKfycbyrPeUTHuQu3urqlhbcZnpuNH0b6unvO2nTpVD7vKrGoVSGFMwDYWGnYszZ8dahks7YSg/exec` |
 | ใครเรียก | `index.html` (ค่าคงที่ `FIXED_SCRIPT_URL`) |
-| รับ action | ไม่ส่ง action = ลงยอด, `close_job`, `undo` |
+| รับ action | ไม่ส่ง action = ลงยอด, `close_job`, `undo` และเพิ่ม Job ลงแท็บ `Plan` (`jobNo` = `__PLAN_IMPORT__` พร้อม `planOrders`) |
 | ตรวจสุขภาพ | เปิด `URL/exec?mode=health` ในเบราว์เซอร์ |
+
+### เปิดใช้ "ดึงแผนจาก On-Hand" (ทำครั้งเดียว)
+
+โค้ดที่ deploy อยู่ในโปรเจกต์ `KPI` อาจไม่ตรงกับในรีโป จึงไม่ต้องวางทับทั้งไฟล์ ให้เพิ่มแค่สองอย่าง
+
+1. เปิดชีต `ลงยอด H9` → ส่วนขยาย → Apps Script → กด **+** → สคริปต์ ตั้งชื่อ `เพิ่มงานจาก OnHand` แล้ววางโค้ดจาก `scr/เพิ่มงานจาก OnHand.js`
+2. ในไฟล์ที่มี `function doPost(e) {` เพิ่มบรรทัดนี้ต่อจากบรรทัดนั้นทันที:
+   `if (isPlanOrdersRequest_(e)) return addPlanOrders_(e);`
+3. บันทึก → **ทำให้ใช้งานได้ (Deploy)** → **จัดการการทำให้ใช้งานได้ (Manage deployments)** → ดินสอ → เวอร์ชันใหม่ (New version) → Deploy
+   ห้ามสร้าง deployment ใหม่ เพราะ URL จะเปลี่ยน
+
+ถ้ายังไม่ได้ทำ หน้าต่างนี้จะแสดงรายการได้แต่ปุ่มบันทึกกดไม่ได้
 
 ## โปรเจกต์ที่ 2 — บันทึกเหตุการณ์ / Incident Log
 
