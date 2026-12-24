@@ -22,7 +22,7 @@ Update this file whenever a new major folder or service is added.
 - `barcode.html`, `index.html`: หน้าจอผู้ใช้ทั้งหมด (แต่ละไฟล์รวม HTML/CSS/JS ไว้ในตัว)
 - `crew.html`: หน้าเปรียบเทียบกะ (ทีม) A / B แยกจาก `barcode.html` ให้เปิดเร็ว ฟังก์ชันที่คัดลอกจาก `barcode.html` ต้องตรงกัน (`tests/crew-compare.test.cjs` ตรวจ)
 - `dashboard.html`: หน้า Efficiency (OEE) เดิม เลิกใช้แล้ว เปิดแล้วจะส่งต่อไป `barcode.html` ทันที
-- ป้าย Box / Cover (JR ทำเอง / ของลูกค้า) บนการ์ดใน `index.html`: อ่าน `box-source.json` จาก branch `seed-deltas` ของ repo OnHand-Inventory-Planner (สร้างโดย `scripts/build_box_source.mjs` ที่นั่น) จับคู่ด้วยเลข MO ทดสอบด้วย `node tests/box-source.test.cjs`
+- ป้าย Box / Cover (JR ทำเอง / ของลูกค้า) บนการ์ดใน `index.html`: อ่าน `box-source.json` จาก branch `seed-deltas` ของ repo OnHand-Inventory-Planner (สร้างโดย `scripts/build_box_source.mjs` ที่นั่น) จับคู่ด้วยเลข MO และต่อท้ายชื่อรุ่นที่แสดง `-S-J` (JR) / `-S` (ลูกค้า) เฉพาะบนหน้าจอ ชื่อในชีต Plan ไม่มีท้าย ทดสอบด้วย `node tests/box-source.test.cjs`
 - หน้าต่าง "ดึงแผนจาก On-Hand" ใน `index.html`: อ่าน `plan-orders.json` จาก branch `seed-deltas` (สร้างโดย `scripts/build_plan_orders.mjs` ใน repo OnHand-Inventory-Planner) แปลงสเปกเป็นชื่อรุ่นตามแท็บ Cap แล้วลงแท็บ Plan ผ่าน `scr/เพิ่มงานจาก OnHand.js` ชื่อรุ่นที่แปลงเองไม่ได้เพิ่มใน `PLAN_MODEL_ALIAS` ทดสอบด้วย `node tests/plan-import.test.cjs`
 - `config.json`: ค่าตั้งต้นที่หน้าจอดึงไปใช้ รวมถึง URL ของ Web App ฝั่งบันทึกเหตุการณ์
 

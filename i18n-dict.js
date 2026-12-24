@@ -1487,7 +1487,6 @@ window.I18N_DICT = {
     "ต้องอัปเดต Apps Script ก่อน": ["Update the Apps Script first", "请先更新 Apps Script"],
     "โหลดชื่อรุ่นจาก Cap ไม่สำเร็จ ตรวจชื่อรุ่นเองก่อนบันทึก": ["Could not load models from Cap. Check model names before saving", "无法从 Cap 加载型号，保存前请自行核对"],
     "โหลดรายการ Order จาก On-Hand ไม่สำเร็จ ปิดแล้วเปิดใหม่เพื่อลองอีกครั้ง": ["Could not load orders from On-Hand. Close and reopen to try again", "无法从 On-Hand 加载订单，请关闭后重新打开"],
-    "สเปกกับรหัส Part บอก Box ไม่ตรงกัน": ["Spec and part code disagree on whose box", "规格与零件编码的箱体来源不一致"],
     "ตัว": ["pcs", "台"],
     "ชื่อรุ่นที่จะลง Plan": ["Model name for Plan", "写入 Plan 的型号"],
     "ชื่อรุ่นที่จะลง": ["Model name for", "写入的型号"],

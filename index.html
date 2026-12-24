@@ -566,6 +566,18 @@
             return byModel;
         }
 
+        // ชื่อรุ่นที่แสดงบนหน้าจอ: ดูรหัส Part ของ Box แล้วต่อท้าย -S-J (JR) หรือ -S (ลูกค้า)
+        // ใช้แสดงผลเท่านั้น ห้ามเขียนลงชีต เพราะยอดสแกนและสูตรใน Plan เทียบชื่อรุ่นแบบตรงตัว
+        function modelWithBoxSuffix(model, box) {
+            const suffix = { jr: '-S-J', cust: '-S' }[box];
+            return suffix ? String(model || '').trim().replace(/-S(-J)?$/i, '') + suffix : String(model || '');
+        }
+
+        function jobModelLabel(job) {
+            const info = getBoxSource(boxSourceData, job.jobNo, job.model);
+            return modelWithBoxSuffix(job.model, info ? info.box : '');
+        }
+
         function boxSourceHtml(job) {
             const info = getBoxSource(boxSourceData, job.jobNo, job.model);
             const variants = boxVariantsByModel[modelKeyOf(job.model)];
@@ -604,14 +616,9 @@
             return (caps && caps[capKey(name)]) || name;
         }
 
-        // คืน { box, conflict } โดยเทียบท้ายสเปกกับรหัส Part ไม่มี Box ใน Part (เช่น อะไหล่) = ไม่ต้องบอก
+        // Box ของใคร ดูจากรหัส Part เป็นหลัก ('' = ไม่มี Box เช่น อะไหล่)
         function planBoxOwner(order) {
-            if (!order.box) return { box: '', conflict: false };
-            const spec = String(order.spec || '').trim();
-            if (JR_ONLY_MODEL.test(modelKeyOf(spec))) return { box: 'jr', conflict: false };
-            const bySpec = /-S-J$/i.test(spec) ? 'jr' : (/-S$/i.test(spec) ? 'cust' : '');
-            if (!bySpec) return { box: order.box, conflict: false };
-            return { box: bySpec, conflict: bySpec !== order.box };
+            return order.box && JR_ONLY_MODEL.test(modelKeyOf(order.spec)) ? 'jr' : (order.box || '');
         }
 
         // เหตุผลที่ซ่อนไว้ก่อน (ว่าง = ควรลง Plan ได้เลย)
@@ -703,9 +710,8 @@
         }
 
         function planBoxHtml(order) {
-            const { box, conflict } = planBoxOwner(order);
+            const box = planBoxOwner(order);
             if (!box) return '';
-            if (conflict) return '<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">⚠️ <span>สเปกกับรหัส Part บอก Box ไม่ตรงกัน</span></span>';
             return box === 'jr'
                 ? '<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>JR ทำเอง</span></span>'
                 : (box === 'cust' ? '<span class="bg-amber-400 text-amber-950 px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>ของลูกค้า</span></span>'
@@ -723,7 +729,7 @@
                         <span class="text-sm font-bold text-slate-800">${Number(o.qty).toLocaleString()} <span>ตัว</span></span>
                     </div>
                     <input type="text" list="plan-import-models" value="${esc(planImport.models[o.mo])}" aria-label="ชื่อรุ่นที่จะลง Plan" oninput="planImport.models['${esc(o.mo)}'] = this.value" class="w-full mt-1 px-2 py-1.5 border border-slate-300 rounded-lg font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500">
-                    <div class="text-[11px] text-slate-500 mt-1 break-words">${esc(o.name)} · ${esc(o.spec || '-')}</div>
+                    <div class="text-[11px] text-slate-500 mt-1 break-words">${esc(o.name)} · <b class="text-slate-700">${esc(modelWithBoxSuffix(planModelName(o, planImport.caps), planBoxOwner(o)) || '-')}</b></div>
                     <div class="flex flex-wrap gap-1.5 mt-1.5">${planBoxHtml(o)}${reasons.map(r => `<span class="bg-slate-200 text-slate-600 px-2 py-0.5 rounded text-[11px]">${r}</span>`).join('')}</div>
                 </div>
             </div>`;
@@ -881,7 +887,7 @@
                         ${icon}
                     </div>
                     <div class="mb-4">
-                        <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-medium">Model: ${data.model}</span>
+                        <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-medium">Model: ${escapeDateCodeHtml(jobModelLabel(data))}</span>
                         ${boxSourceHtml(data)}
                     </div>
                     <div class="mb-4">
@@ -2415,7 +2421,7 @@
             if (!job) return;
             currentEditingJob = job;
             els.modalJobNo.textContent = job.jobNo;
-            els.modalModel.textContent = job.model;
+            els.modalModel.textContent = jobModelLabel(job);
             document.getElementById('modal-box-source').innerHTML = boxSourceHtml(job);
             const now = new Date();
             els.inputDate.value = now.toISOString().split('T')[0];

@@ -14,7 +14,7 @@ function extract(name) {
 const ctx = { boxSourceData: null, boxVariantsByModel: {} };
 vm.createContext(ctx);
 vm.runInContext(html.match(/const JR_ONLY_MODEL = .*;/)[0], ctx);
-vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'computeBoxVariants', 'boxSourceHtml'].map(extract).join('\n'), ctx);
+vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'computeBoxVariants', 'modelWithBoxSuffix', 'jobModelLabel', 'boxSourceHtml'].map(extract).join('\n'), ctx);
 
 const source = {
   parts: {
@@ -49,4 +49,8 @@ assert.doesNotMatch(single, /ตรวจสอบก่อนผลิต/, '�
 assert.match(unknown, /ยังไม่พบข้อมูลของ Order นี้/);
 assert.equal(none, '');
 assert.doesNotMatch(ctx.boxSourceHtml({ ...jobs[0], isClosed: true }), /ตรวจสอบก่อนผลิต/, 'จ๊อบที่ปิดแล้วไม่ต้องเตือน');
+assert.deepEqual([
+  { jobNo: 'MO-1', model: 'S9HCL16' }, { jobNo: 'MO-2', model: 'S9HCL16' }, { jobNo: 'MO-1', model: 'QO3-250EZ42G/SN-S' },
+  { jobNo: 'MO-2', model: 'SDVS3100EZ18G/S' }, { jobNo: 'MO-4', model: 'X' }, { jobNo: 'MO-9', model: 'X' }, { jobNo: 'MO-1', model: 'QWKDE3100EZ12' }
+].map(j => ctx.jobModelLabel(j)), ['S9HCL16-S', 'S9HCL16-S-J', 'QO3-250EZ42G/SN-S', 'SDVS3100EZ18G/S-S-J', 'X', 'X', 'QWKDE3100EZ12-S-J']);
 console.log('box-source tests passed');
