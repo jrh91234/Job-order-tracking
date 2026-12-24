@@ -621,12 +621,14 @@
             return order.box && JR_ONLY_MODEL.test(modelKeyOf(order.spec)) ? 'jr' : (order.box || '');
         }
 
+        // Order ที่ยังเป็น Draft ใน Kingdee ไม่ดึงมาเลย
+        function isDraftOrder(order) { return /draft/i.test(order.doc); }
+
         // เหตุผลที่ซ่อนไว้ก่อน (ว่าง = ควรลง Plan ได้เลย)
         function planHideReasons(order, model, caps, todayMs) {
             const m = /^MO-(\d{4})(\d{2})(\d{2})-/.exec(order.mo);
             const age = m ? (todayMs - Date.UTC(+m[1], +m[2] - 1, +m[3])) / 86400000 : 0;
             const reasons = [];
-            if (/draft/i.test(order.doc)) reasons.push('ยังเป็น Draft');
             if (age > PLAN_IMPORT_RECENT_DAYS) reasons.push('เก่ากว่า 30 วัน');
             if (!(order.qty > 0)) reasons.push('ไม่มีจำนวน');
             else if (order.reported >= order.qty) reasons.push('รายงานผลิตครบแล้ว');
@@ -696,7 +698,7 @@
             if (session !== planImport) return;
             session.caps = caps.status === 'fulfilled' ? caps.value : null;
             if (!session.caps) planImportNotice('โหลดชื่อรุ่นจาก Cap ไม่สำเร็จ ตรวจชื่อรุ่นเองก่อนบันทึก');
-            session.orders = orders.status === 'fulfilled' && Array.isArray(orders.value.orders) ? orders.value.orders : [];
+            session.orders = orders.status === 'fulfilled' && Array.isArray(orders.value.orders) ? orders.value.orders.filter(o => !isDraftOrder(o)) : [];
             if (!session.orders.length) planImportNotice('โหลดรายการ Order จาก On-Hand ไม่สำเร็จ ปิดแล้วเปิดใหม่เพื่อลองอีกครั้ง');
             session.orders.forEach(o => { session.models[o.mo] = planModelName(o, session.caps); });
             document.getElementById('plan-import-models').innerHTML = Object.values(session.caps || {})

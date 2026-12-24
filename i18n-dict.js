@@ -1474,8 +1474,6 @@ window.I18N_DICT = {
     "แสดงรายการที่ซ่อนไว้": ["Show hidden orders", "显示已隐藏的订单"],
     "บันทึกลง Plan": ["Save to Plan", "保存到 Plan"],
     "บันทึกลง": ["Save to", "保存到"],
-    "ยังเป็น Draft": ["Still draft", "仍为草稿"],
-    "ยังเป็น": ["Still", "仍为"],
     "เก่ากว่า 30 วัน": ["Older than 30 days", "超过 30 天"],
     "ไม่มีจำนวน": ["No quantity", "无数量"],
     "รายงานผลิตครบแล้ว": ["Fully reported", "已全部报工"],
