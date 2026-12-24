@@ -27,12 +27,11 @@ assert.equal(web.planModelName({ code: 'x', spec: 'ez9epl104-S' }, caps), 'EZ9EP
 assert.equal(web.planModelName({ code: '6001ZZ00245', spec: 'SDEL14X4RCCB40-T-S' }, caps), 'SDEL14X4RCCB40');
 assert.equal(web.planModelName({ code: 'x', spec: '' }, null), '');
 
-const owner = (spec, box) => { const r = web.planBoxOwner({ spec, box }); return [r.box, r.conflict]; };
-assert.deepEqual(owner('S9HCL16-S', 'cust'), ['cust', false]);
-assert.deepEqual(owner('S9HCL16-S-J', 'jr'), ['jr', false]);
-assert.deepEqual(owner('S9HCL16-S', 'jr'), ['cust', true], 'สเปกกับ Part ไม่ตรงต้องเตือน');
-assert.deepEqual(owner('QWKDE3100EZ12-S', 'cust'), ['jr', false], 'QWKDE เป็นของ JR ทั้งหมด');
-assert.deepEqual(owner('QO3-CON1PH-S', ''), ['', false], 'อะไหล่ไม่มี Box');
+const owner = (spec, box) => web.planBoxOwner({ spec, box });
+assert.equal(owner('EZ9EPL114-S', 'jr'), 'jr', 'ดูจาก Part ไม่ใช่ท้ายสเปก');
+assert.equal(owner('R9HSB215F-S', 'cust'), 'cust');
+assert.equal(owner('QWKDE3100EZ12-S', 'cust'), 'jr', 'QWKDE เป็นของ JR ทั้งหมด');
+assert.equal(owner('QO3-CON1PH-S', ''), '', 'อะไหล่ไม่มี Box');
 
 const now = Date.UTC(2026, 11, 24);
 const base = { mo: 'MO-20261223-005451', qty: 450, reported: 150, doc: 'Approved' };
