@@ -14,7 +14,7 @@ function extract(name) {
 const ctx = { boxSourceData: null, boxVariantsByModel: {} };
 vm.createContext(ctx);
 vm.runInContext(html.match(/const JR_ONLY_MODEL = .*;/)[0], ctx);
-vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'readBoxMark', 'boxInfoOf', 'computeBoxVariants', 'modelWithBoxSuffix', 'jobModelLabel', 'boxSourceHtml'].map(extract).join('\n'), ctx);
+vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'readBoxMark', 'boxInfoOf', 'computeBoxVariants', 'modelWithBoxSuffix', 'jobModelLabel', 'boxSourceHtml', 'matchesBoxFilter'].map(extract).join('\n'), ctx);
 
 const source = {
   parts: {
@@ -62,4 +62,6 @@ assert.deepEqual(fixed({ jobNo: 'MO-2', model: 'QWKDE1', coverFix: 'cust' }), ['
 assert.deepEqual(fixed({ jobNo: 'MO-9', model: 'S9', boxFix: 'cust' }), ['cust', '', true], 'ไม่มีข้อมูล Part ก็แก้ได้');
 assert.equal(ctx.jobModelLabel({ jobNo: 'MO-1', model: 'S9', boxFix: 'jr' }), 'S9-S-J');
 assert.match(ctx.boxSourceHtml({ jobNo: 'MO-1', model: 'Z', boxFix: 'jr' }), /แก้เอง/);
+const pass = f => ['jr', 'cust', 'mix', ''].filter(b => ctx.matchesBoxFilter(b, f));
+assert.deepEqual([pass('all').length, pass('jr'), pass('cust'), pass('none')], [4, ['jr', 'mix'], ['cust', 'mix'], ['']]);
 console.log('box-source tests passed');

@@ -319,6 +319,8 @@
         <button type="button" onclick="openPlanImport()" class="w-full mb-3 flex items-center justify-center gap-2 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl py-2.5 text-sm font-bold shadow-sm transition-colors">
             <i data-lucide="download" class="w-4 h-4"></i> <span>ดึงแผนจาก On-Hand</span>
         </button>
+        <!-- กรองตาม Box ของใคร (สร้างปุ่มใน renderBoxFilter) -->
+        <div id="box-filter" class="flex flex-wrap gap-2 mb-3" role="group" aria-label="กรองตาม Box"></div>
         <!-- ผลถอด Date code เมื่อพิมพ์รหัสจากฉลากในช่องค้นหา -->
         <div id="datecode-banner" class="hidden mb-3 p-3 rounded-xl border text-xs"></div>
         <div id="job-list" class="space-y-3 pb-6"></div>
@@ -435,6 +437,7 @@
         let rawData = [];
         let fuse;
         let currentFilter = 'all';
+        let currentBoxFilter = 'all'; // all | jr | cust | none
         let currentSort = 'default';
         let searchTerm = '';
         let sheetUrl = FIXED_SHEET_URL || localStorage.getItem('job_tracker_sheet_url') || '';
@@ -569,6 +572,34 @@
                 parts: info ? info.parts : [],
                 fixed: true
             };
+        }
+
+        // Job ที่ใช้ Box ผสมนับเป็นทั้งของ JR และของลูกค้า
+        function matchesBoxFilter(box, filter) {
+            if (filter === 'all') return true;
+            if (filter === 'none') return !box;
+            return box === filter || box === 'mix';
+        }
+
+        function renderBoxFilter(jobs) {
+            const boxes = jobs.map(j => (boxInfoOf(boxSourceData, j) || {}).box || '');
+            const options = [
+                ['all', 'Box ทั้งหมด', 'bg-slate-700 text-white border-slate-700'],
+                ['jr', 'Box JR', 'bg-blue-600 text-white border-blue-600'],
+                ['cust', 'Box ลูกค้า', 'bg-amber-400 text-amber-950 border-amber-400'],
+                ['none', 'ไม่มีข้อมูล Box', 'bg-slate-400 text-white border-slate-400']
+            ];
+            document.getElementById('box-filter').innerHTML = options.map(([key, label, active]) => {
+                const count = boxes.filter(b => matchesBoxFilter(b, key)).length;
+                const on = currentBoxFilter === key;
+                if (key === 'none' && !count && !on) return '';
+                return `<button type="button" aria-pressed="${on}" onclick="setBoxFilter('${key}')" class="${on ? active : 'bg-white text-slate-600 border-slate-200'} border rounded-full px-3 py-1.5 text-xs font-bold shadow-sm"><span>${label}</span> (${count})</button>`;
+            }).join('');
+        }
+
+        function setBoxFilter(key) {
+            currentBoxFilter = currentBoxFilter === key ? 'all' : key;
+            renderList();
         }
 
         // รุ่นไหนมี Box มากกว่า 1 แบบในรายการ Job ทั้งหมด (รวมที่ปิดแล้ว)
@@ -1208,6 +1239,12 @@
                 });
             }
 
+            // Box ของใคร (นับจำนวนบนปุ่มจากรายการที่ผ่านตัวกรองอื่นแล้ว)
+            renderBoxFilter(filteredData);
+            if (currentBoxFilter !== 'all') {
+                filteredData = filteredData.filter(item => matchesBoxFilter((boxInfoOf(boxSourceData, item) || {}).box || '', currentBoxFilter));
+            }
+
             // Sort
             if (currentSort !== 'default') {
                 filteredData.sort((a, b) => {
@@ -1220,7 +1257,7 @@
 
             els.listCount.textContent = `รายการ (${filteredData.length})`;
 
-            if (startDateVal || endDateVal || currentFilter !== 'all') {
+            if (startDateVal || endDateVal || currentFilter !== 'all' || currentBoxFilter !== 'all') {
                  els.clearFilterBtn.classList.remove('hidden');
             } else {
                  els.clearFilterBtn.classList.add('hidden');
@@ -2096,7 +2133,7 @@
             if (type === 'incomplete') activeEl.classList.add('bg-orange-50', 'border-orange-500');
             if (type === 'complete') activeEl.classList.add('bg-green-50', 'border-green-500');
             
-            if (type !== 'all') els.clearFilterBtn.classList.remove('hidden');
+            if (type !== 'all' || currentBoxFilter !== 'all') els.clearFilterBtn.classList.remove('hidden');
             else els.clearFilterBtn.classList.add('hidden');
             
             renderList();
@@ -2108,7 +2145,7 @@
             else els.dateFilterBtn.classList.remove('bg-indigo-50', 'text-indigo-600', 'border-indigo-200');
         }
         function clearDateFilter() { els.startDate.value = ''; els.endDate.value = ''; renderList(); }
-        function clearAllFilters() { setFilter('all'); clearDateFilter(); }
+        function clearAllFilters() { currentBoxFilter = 'all'; setFilter('all'); clearDateFilter(); }
 
         function toggleSort() {
             if (currentSort === 'default') currentSort = 'newest';

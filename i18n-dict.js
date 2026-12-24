@@ -1500,4 +1500,10 @@ window.I18N_DICT = {
     "บันทึกไม่สำเร็จ": ["Save failed", "保存失败"],
     "แก้เอง": ["Edited manually", "手动修改"],
     "ไม่มีข้อมูล": ["No data", "无数据"],
+    "กรองตาม Box": ["Filter by box", "按箱体筛选"],
+    "กรองตาม": ["Filter by", "筛选"],
+    "Box ทั้งหมด": ["All boxes", "全部箱体"],
+    "Box ลูกค้า": ["Customer box", "客户箱体"],
+    "ไม่มีข้อมูล Box": ["No box data", "无箱体数据"],
+    "Box JR": ["JR box", "JR 箱体"],
 };
