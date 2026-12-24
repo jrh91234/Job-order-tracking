@@ -43,6 +43,8 @@ function healthCheckPayload_() {
 }
 
 function doPost(e) {
+  if (isPlanOrdersRequest_(e)) return addPlanOrders_(e); // อยู่ใน "เพิ่มงานจาก OnHand.js"
+
   var lock = LockService.getScriptLock();
   var hasLock = lock.tryLock(10000);
 

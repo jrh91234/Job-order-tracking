@@ -316,12 +316,38 @@
                 <button onclick="reloadData()" class="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition-colors"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
             </div>
         </div>
+        <button type="button" onclick="openPlanImport()" class="w-full mb-3 flex items-center justify-center gap-2 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl py-2.5 text-sm font-bold shadow-sm transition-colors">
+            <i data-lucide="download" class="w-4 h-4"></i> <span>ดึงแผนจาก On-Hand</span>
+        </button>
         <!-- ผลถอด Date code เมื่อพิมพ์รหัสจากฉลากในช่องค้นหา -->
         <div id="datecode-banner" class="hidden mb-3 p-3 rounded-xl border text-xs"></div>
         <div id="job-list" class="space-y-3 pb-6"></div>
         <div id="empty-state" class="hidden text-center py-12 text-slate-400">
             <i data-lucide="search" class="w-12 h-12 mx-auto mb-3 opacity-20"></i>
             <p>ไม่พบข้อมูลที่ค้นหา</p>
+        </div>
+    </div>
+
+    <!-- ดึงแผนจาก On-Hand: ติ๊กเลือก Order แล้วลงแท็บ Plan -->
+    <div id="plan-import-modal" class="fixed inset-0 bg-black/60 z-40 hidden flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="plan-import-title">
+        <div class="bg-white rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[95vh]">
+            <div class="p-4 border-b border-slate-100">
+                <div class="flex justify-between items-center">
+                    <h3 id="plan-import-title" class="text-lg font-bold text-slate-800">ดึงแผนจาก On-Hand</h3>
+                    <button type="button" onclick="closePlanImport()" aria-label="ปิด" class="text-slate-400 hover:text-slate-600 bg-slate-100 p-1 rounded-full"><i data-lucide="x" class="w-5 h-5"></i></button>
+                </div>
+                <p class="text-xs text-slate-500 mt-1">Order ที่ยังไม่อยู่ใน Plan ตรวจชื่อรุ่นและจำนวน แล้วติ๊กเลือกก่อนบันทึก</p>
+                <div id="plan-import-notice" class="hidden mt-2 bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 text-xs font-bold" role="alert"></div>
+                <div class="flex flex-wrap items-center gap-3 mt-3">
+                    <input type="text" id="plan-import-search" oninput="renderPlanImport()" placeholder="ค้นหา MO หรือชื่อรุ่น" class="flex-1 min-w-[180px] p-2 text-sm border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
+                    <label class="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" id="plan-import-all" onchange="renderPlanImport()" class="w-4 h-4"> <span>แสดงรายการที่ซ่อนไว้</span> <span id="plan-import-hidden"></span></label>
+                </div>
+            </div>
+            <div id="plan-import-list" class="flex-1 overflow-y-auto p-3 space-y-2 bg-slate-50"></div>
+            <datalist id="plan-import-models"></datalist>
+            <div class="p-4 border-t border-slate-100">
+                <button type="button" id="plan-import-save" onclick="submitPlanImport()" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold py-3 rounded-xl transition-colors"><span>บันทึกลง Plan</span> (<span id="plan-import-count">0</span>)</button>
+            </div>
         </div>
     </div>
 
@@ -383,6 +409,19 @@
         const BOX_SOURCE_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/seed-deltas/box-source.json';
         // ตระกูลที่ Box / Cover เป็นของ JR ทั้งหมด ไม่ว่ารหัส Part จะขึ้นต้นด้วยอะไร
         const JR_ONLY_MODEL = /^QWKDE/;
+        // Order งานประกอบ H9 ที่ยังไม่จบ ใช้ในหน้าต่าง "ดึงแผนจาก On-Hand"
+        const PLAN_ORDERS_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/seed-deltas/plan-orders.json';
+        const CAP_GID = '1140596720';
+        const PLAN_IMPORT_JOB = '__PLAN_IMPORT__'; // ต้องตรงกับ scr/เพิ่มงานจาก OnHand.js
+        const PLAN_IMPORT_DONE_KEY = 'job_tracker_plan_imported';
+        const PLAN_IMPORT_RECENT_DAYS = 30;
+        // รหัสสินค้าที่ชื่อในสเปกไม่ตรงกับชื่อที่หน้างานใช้
+        const PLAN_MODEL_ALIAS = {
+            '6001ZZ00224': 'SDEL112X12RCBO63',
+            '6001ZZ00245': 'SDEL14X4RCCB40',
+            '6001ZZ00251': 'SDEL18X8RCCB40',
+            '6001ZZ00373': 'R9HSB315S'
+        };
         const BOX_SOURCE_CACHE_KEY = 'job_tracker_box_source';
 
         const MOCK_DATA = [
@@ -551,6 +590,216 @@
             }
             return `<div class="flex flex-wrap items-center gap-1.5 mt-2">${badge('Box', 'box')}${badge('Cover', 'cover')}</div>`
                 + (note ? `<div class="mt-2 bg-red-50 border border-red-200 text-red-700 rounded-lg px-2 py-1.5 text-xs font-bold">⚠️ <span>${note}</span></div>` : '');
+        }
+
+        // ---- ดึงแผนจาก On-Hand ----
+        let planImport = { orders: null, caps: null, ready: false, checked: {}, models: {}, saving: false };
+
+        function planJobKey(jobNo) { return String(jobNo || '').trim().toUpperCase().replace(/^M0-/, 'MO-'); }
+        function capKey(model) { return String(model || '').toUpperCase().replace(/\s+/g, ''); }
+
+        // สเปกใน Kingdee ลงท้าย -S (Box ลูกค้า) หรือ -S-J (Box JR) ตัดออกให้เหลือชื่อรุ่นตามแท็บ Cap
+        function planModelName(order, caps) {
+            const name = PLAN_MODEL_ALIAS[order.code] || String(order.spec || '').trim().replace(/-S(-J)?$/i, '');
+            return (caps && caps[capKey(name)]) || name;
+        }
+
+        // คืน { box, conflict } โดยเทียบท้ายสเปกกับรหัส Part ไม่มี Box ใน Part (เช่น อะไหล่) = ไม่ต้องบอก
+        function planBoxOwner(order) {
+            if (!order.box) return { box: '', conflict: false };
+            const spec = String(order.spec || '').trim();
+            if (JR_ONLY_MODEL.test(modelKeyOf(spec))) return { box: 'jr', conflict: false };
+            const bySpec = /-S-J$/i.test(spec) ? 'jr' : (/-S$/i.test(spec) ? 'cust' : '');
+            if (!bySpec) return { box: order.box, conflict: false };
+            return { box: bySpec, conflict: bySpec !== order.box };
+        }
+
+        // เหตุผลที่ซ่อนไว้ก่อน (ว่าง = ควรลง Plan ได้เลย)
+        function planHideReasons(order, model, caps, todayMs) {
+            const m = /^MO-(\d{4})(\d{2})(\d{2})-/.exec(order.mo);
+            const age = m ? (todayMs - Date.UTC(+m[1], +m[2] - 1, +m[3])) / 86400000 : 0;
+            const reasons = [];
+            if (/draft/i.test(order.doc)) reasons.push('ยังเป็น Draft');
+            if (age > PLAN_IMPORT_RECENT_DAYS) reasons.push('เก่ากว่า 30 วัน');
+            if (!(order.qty > 0)) reasons.push('ไม่มีจำนวน');
+            else if (order.reported >= order.qty) reasons.push('รายงานผลิตครบแล้ว');
+            if (caps && !caps[capKey(model)]) reasons.push('ไม่มีใน Cap');
+            return reasons;
+        }
+
+        function readPlanImported() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(PLAN_IMPORT_DONE_KEY) || '{}');
+                // ชีตที่เผยแพร่อัปเดตช้า จำไว้ 1 ชั่วโมงเพื่อไม่ให้ Order ที่เพิ่งลงโผล่ซ้ำ
+                return Object.fromEntries(Object.entries(saved).filter(([, t]) => Date.now() - t < 3600000));
+            } catch (e) { return {}; }
+        }
+
+        function planImportNotice(text) {
+            const el = document.getElementById('plan-import-notice');
+            el.textContent = text || '';
+            el.classList.toggle('hidden', !text);
+        }
+
+        async function loadCapModels() {
+            const res = await fetch(buildGoogleSheetCsvUrl(sheetUrl, CAP_GID));
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const rows = Papa.parse(await res.text(), { skipEmptyLines: true }).data;
+            const head = rows.findIndex(r => String(r[0]).trim().toLowerCase() === 'model');
+            if (head < 0) throw new Error('Cap header not found');
+            const caps = {};
+            rows.slice(head + 1).forEach(r => {
+                const name = String(r[0] || '').trim();
+                if (name && !caps[capKey(name)]) caps[capKey(name)] = name;
+            });
+            return caps;
+        }
+
+        // ถามก่อนว่า Apps Script รองรับหรือยัง (ส่งรายการว่าง ไม่มีการเขียนชีต)
+        async function sendPlanOrders(orders) {
+            let res;
+            try {
+                res = await postToScript({ action: 'close_job', jobNo: PLAN_IMPORT_JOB, isClosed: 'false', planOrders: orders });
+            } catch (err) {
+                if (/Job No/.test(err.message)) return null;
+                throw err;
+            }
+            return res && res.planImport ? res : null;
+        }
+
+        async function openPlanImport() {
+            document.getElementById('plan-import-modal').classList.remove('hidden');
+            document.getElementById('plan-import-search').value = '';
+            document.getElementById('plan-import-all').checked = false;
+            planImport = { orders: null, caps: null, ready: false, checked: {}, models: {}, saving: false };
+            const session = planImport;
+            planImportNotice('');
+            renderPlanImport();
+            sendPlanOrders([]).then(res => {
+                if (session !== planImport) return;
+                session.ready = !!res;
+                if (!res) planImportNotice('ยังบันทึกไม่ได้: ต้องอัปเดต Apps Script (โปรเจกต์ KPI) ก่อน ตอนนี้ดูรายการได้อย่างเดียว');
+                updatePlanImportCount();
+            }).catch(err => { if (session === planImport) planImportNotice(err.message); });
+
+            const [orders, caps] = await Promise.allSettled([
+                fetch(PLAN_ORDERS_URL, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+                loadCapModels()
+            ]);
+            if (session !== planImport) return;
+            session.caps = caps.status === 'fulfilled' ? caps.value : null;
+            if (!session.caps) planImportNotice('โหลดชื่อรุ่นจาก Cap ไม่สำเร็จ ตรวจชื่อรุ่นเองก่อนบันทึก');
+            session.orders = orders.status === 'fulfilled' && Array.isArray(orders.value.orders) ? orders.value.orders : [];
+            if (!session.orders.length) planImportNotice('โหลดรายการ Order จาก On-Hand ไม่สำเร็จ ปิดแล้วเปิดใหม่เพื่อลองอีกครั้ง');
+            session.orders.forEach(o => { session.models[o.mo] = planModelName(o, session.caps); });
+            document.getElementById('plan-import-models').innerHTML = Object.values(session.caps || {})
+                .map(m => `<option value="${escapeDateCodeHtml(m)}"></option>`).join('');
+            renderPlanImport();
+        }
+
+        function closePlanImport() {
+            if (planImport.saving) return;
+            document.getElementById('plan-import-modal').classList.add('hidden');
+        }
+
+        function planBoxHtml(order) {
+            const { box, conflict } = planBoxOwner(order);
+            if (!box) return '';
+            if (conflict) return '<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">⚠️ <span>สเปกกับรหัส Part บอก Box ไม่ตรงกัน</span></span>';
+            return box === 'jr'
+                ? '<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>JR ทำเอง</span></span>'
+                : (box === 'cust' ? '<span class="bg-amber-400 text-amber-950 px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>ของลูกค้า</span></span>'
+                    : '<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold">Box: <span>ผสม JR + ลูกค้า</span></span>');
+        }
+
+        function planOrderRowHtml(o, reasons) {
+            const esc = escapeDateCodeHtml;
+            const checked = !!planImport.checked[o.mo];
+            return `<div class="bg-white border ${checked ? 'border-indigo-500' : 'border-slate-200'} rounded-xl p-3 flex gap-3 items-start">
+                <input type="checkbox" class="w-5 h-5 mt-1 flex-shrink-0" aria-label="${esc(o.mo)}" ${checked ? 'checked' : ''} ${o.qty > 0 ? '' : 'disabled'} onchange="togglePlanOrder('${esc(o.mo)}', this.checked)">
+                <div class="flex-1 min-w-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-mono text-xs text-slate-500">${esc(o.mo)}</span>
+                        <span class="text-sm font-bold text-slate-800">${Number(o.qty).toLocaleString()} <span>ตัว</span></span>
+                    </div>
+                    <input type="text" list="plan-import-models" value="${esc(planImport.models[o.mo])}" aria-label="ชื่อรุ่นที่จะลง Plan" oninput="planImport.models['${esc(o.mo)}'] = this.value" class="w-full mt-1 px-2 py-1.5 border border-slate-300 rounded-lg font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                    <div class="text-[11px] text-slate-500 mt-1 break-words">${esc(o.name)} · ${esc(o.spec || '-')}</div>
+                    <div class="flex flex-wrap gap-1.5 mt-1.5">${planBoxHtml(o)}${reasons.map(r => `<span class="bg-slate-200 text-slate-600 px-2 py-0.5 rounded text-[11px]">${r}</span>`).join('')}</div>
+                </div>
+            </div>`;
+        }
+
+        function renderPlanImport() {
+            const list = document.getElementById('plan-import-list');
+            if (!planImport.orders) {
+                list.innerHTML = '<p class="text-center text-sm text-slate-400 py-10">กำลังโหลด...</p>';
+                updatePlanImportCount();
+                return;
+            }
+            const inPlan = new Set(rawData.map(j => planJobKey(j.jobNo)));
+            const done = readPlanImported();
+            const terms = document.getElementById('plan-import-search').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+            const showAll = document.getElementById('plan-import-all').checked;
+            const rows = planImport.orders.filter(o => !inPlan.has(o.mo) && !done[o.mo])
+                .map(o => ({ o, reasons: planHideReasons(o, planModelName(o, planImport.caps), planImport.caps, Date.now()) }));
+            document.getElementById('plan-import-hidden').textContent = `(${rows.filter(r => r.reasons.length).length})`;
+            const shown = rows.filter(({ o, reasons }) => {
+                if (reasons.length && !showAll && !planImport.checked[o.mo]) return false;
+                const text = `${o.mo} ${o.code} ${o.name} ${o.spec} ${planImport.models[o.mo]}`.toUpperCase();
+                return terms.every(t => text.includes(t));
+            });
+            list.innerHTML = shown.length
+                ? shown.map(r => planOrderRowHtml(r.o, r.reasons)).join('')
+                : '<p class="text-center text-sm text-slate-400 py-10">ไม่มี Order ที่ต้องลงเพิ่ม</p>';
+            updatePlanImportCount();
+        }
+
+        function togglePlanOrder(mo, checked) {
+            if (checked) planImport.checked[mo] = true; else delete planImport.checked[mo];
+            renderPlanImport();
+        }
+
+        function updatePlanImportCount() {
+            const n = Object.keys(planImport.checked).length;
+            document.getElementById('plan-import-count').textContent = n;
+            document.getElementById('plan-import-save').disabled = !n || !planImport.ready || planImport.saving;
+        }
+
+        async function submitPlanImport() {
+            if (planImport.saving || !planImport.ready) return;
+            const session = planImport;
+            const orders = session.orders.filter(o => session.checked[o.mo])
+                .map(o => ({ jobNo: o.mo, model: String(session.models[o.mo] || '').trim(), qty: o.qty }));
+            if (!orders.length) return;
+            const noModel = orders.find(o => !o.model);
+            if (noModel) {
+                Swal.fire({ icon: 'warning', title: 'กรุณาใส่ชื่อรุ่น', text: noModel.jobNo, confirmButtonText: 'ตกลง' });
+                return;
+            }
+            session.saving = true;
+            updatePlanImportCount();
+            Swal.fire({ title: 'กำลังบันทึก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            try {
+                const res = await sendPlanOrders(orders);
+                if (!res) throw new Error('ต้องอัปเดต Apps Script ก่อน');
+                if (res.result !== 'success') throw new Error(res.error || res.result);
+                const done = readPlanImported();
+                [...res.added, ...res.duplicates].forEach(mo => { done[mo] = Date.now(); delete session.checked[mo]; });
+                try { localStorage.setItem(PLAN_IMPORT_DONE_KEY, JSON.stringify(done)); } catch (e) { /* ที่เก็บเต็ม */ }
+                const line = (label, items) => items.length ? `<p><span>${label}</span>: ${items.length}</p>` : '';
+                Swal.fire({
+                    icon: res.invalid.length ? 'warning' : 'success',
+                    title: 'บันทึกลง Plan แล้ว',
+                    html: line('เพิ่มใหม่', res.added) + line('มีใน Plan อยู่แล้ว', res.duplicates) + line('ข้อมูลไม่ถูกต้อง ไม่ได้ลง', res.invalid)
+                        + '<p class="text-sm text-slate-500 mt-2">จะขึ้นในรายการ Job ภายในไม่กี่นาที</p>',
+                    confirmButtonText: 'ตกลง'
+                });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'บันทึกไม่สำเร็จ', text: err.message, confirmButtonText: 'ตกลง' });
+            } finally {
+                session.saving = false;
+                renderPlanImport();
+            }
         }
 
         function createJobCard(data) {
