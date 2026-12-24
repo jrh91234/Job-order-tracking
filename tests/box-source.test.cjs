@@ -13,6 +13,7 @@ function extract(name) {
 }
 const ctx = { boxSourceData: null, boxVariantsByModel: {} };
 vm.createContext(ctx);
+vm.runInContext(html.match(/const JR_ONLY_MODEL = .*;/)[0], ctx);
 vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'computeBoxVariants', 'boxSourceHtml'].map(extract).join('\n'), ctx);
 
 const source = {
@@ -32,6 +33,8 @@ assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-3')), ['jr', 'cust']);
 assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-4')), ['mix', '']);
 assert.equal(ctx.getBoxSource(source, 'MO-9'), null);
 assert.equal(ctx.getBoxSource(null, 'MO-1'), null);
+assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-3', 'qwkde3100EZ12')), ['jr', 'jr'], 'ตระกูล QWKDE เป็นของ JR ทั้งหมด');
+assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-3', 'QO3-100EZ12G/SN')), ['jr', 'cust']);
 
 const jobs = [
   { jobNo: 'MO-1', model: 'SDVS' }, { jobNo: 'MO-2', model: 'sdvs ' },
