@@ -44,8 +44,8 @@ const setVersion = (versionNumber, description) => api('PUT', '/deployments/' + 
 await api('PUT', '/content', { files });
 try {
   const v = (await api('POST', '/versions', { description: 'ประทับเวลาตอนลง Plan จาก On-Hand' })).versionNumber;
-  await setVersion(v, 'ประทับเวลาตอนลง Plan จาก On-Hand');
-  console.log('deployed version', v);
+  const put = await setVersion(v, 'ประทับเวลาตอนลง Plan จาก On-Hand');
+  console.log('deployed version', v, '| PUT answered', put.deploymentConfig?.versionNumber);
   let ok = false;
   for (let i = 0; i < 8 && !ok; i++) {
     await new Promise(r => setTimeout(r, 5000));
@@ -54,7 +54,14 @@ try {
     console.log('probe', i, ok ? 'ready' : txt.slice(0, 120).replace(/\s+/g, ' '));
   }
   if (!ok) throw new Error('probe failed');
-  const now = slim(await api('GET', '/content?versionNumber=' + v)), d2 = await api('GET', '/deployments/' + DEPLOY);
+  const now = slim(await api('GET', '/content?versionNumber=' + v));
+  let d2;
+  for (let i = 0; i < 12; i++) {
+    d2 = await api('GET', '/deployments/' + DEPLOY);
+    console.log('live poll', i, d2.deploymentConfig.versionNumber, d2.updateTime);
+    if (d2.deploymentConfig.versionNumber === v) break;
+    await new Promise(r => setTimeout(r, 5000));
+  }
   const same = now.length === files.length && now.every(f => files.find(x => x.name === f.name)?.source === f.source);
   console.log('live now', d2.deploymentConfig.versionNumber, 'content matches', same);
   if (!same || d2.deploymentConfig.versionNumber !== v) throw new Error('verify failed');
