@@ -5,7 +5,7 @@
  * ต้องมีบรรทัดนี้เป็นบรรทัดแรกใน doPost(e):
  *   if (isPlanOrdersRequest_(e)) return addPlanOrders_(e);
  *
- * แท็บ Plan มีสูตรวางรอไว้ทุกแถว จึงเขียนเฉพาะ D (Job order), G (Order model), H (Plan จำนวน)
+ * แท็บ Plan มีสูตรวางรอไว้ทุกแถว จึงเขียนเฉพาะ A (ประทับเวลา), D (Job order), G (Order model), H (Plan จำนวน)
  * ลงแถวว่างถัดจาก Job สุดท้าย ห้ามใช้ appendRow เพราะจะไปต่อท้ายแถวที่มีแต่สูตร
  */
 var PLAN_IMPORT_SHEET_NAME = 'Plan';
@@ -90,6 +90,10 @@ function addPlanOrders_(e) {
         });
       }
       // เขียนรุ่นกับจำนวนก่อน แล้วค่อยเขียนเลข Job ถ้าสะดุดกลางทางจะไม่มี Job ที่ไม่มีรุ่น
+      if (head[0].indexOf('ประทับเวลา') >= 0 || head[0].indexOf('timestamp') >= 0) {
+        var now = new Date();
+        sheet.getRange(first, 1, rows.length, 1).setValues(rows.map(function () { return [now]; }));
+      }
       sheet.getRange(first, 7, rows.length, 2).setValues(rows.map(function (r) { return [r[1], r[2]]; }));
       sheet.getRange(first, 4, rows.length, 1).setValues(rows.map(function (r) { return [r[0]]; }));
       SpreadsheetApp.flush();
