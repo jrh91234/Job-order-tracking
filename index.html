@@ -110,6 +110,7 @@
                         <span class="text-indigo-500">Model:</span>
                         <span class="font-medium text-indigo-700" id="modal-model">-</span>
                     </div>
+                    <div id="modal-box-source"></div>
                 </div>
 
                 <!-- Form Fields -->
@@ -378,6 +379,10 @@
         const PLAN_GID = "1416776201";
         const YOD_PRODUCTION_GID = "934980474";
 
+        // Box / Cover ของแต่ละ Order มาจากไหน (JR ทำเอง / ของลูกค้า) สร้างจาก PPBOM ใน repo OnHand-Inventory-Planner
+        const BOX_SOURCE_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/seed-deltas/box-source.json';
+        const BOX_SOURCE_CACHE_KEY = 'job_tracker_box_source';
+
         const MOCK_DATA = [
             { id: 1, date: '16/9/2025', jobNo: 'TH-SCDD2025090244', model: 'S9HCL14', plan: 600, actual: 600, progress: 100, status: 'complete', finishDate: '2025/09/19' },
             { id: 2, date: '17/9/2025', jobNo: 'TH-SCDD2025090255', model: 'Q03-100EZ42G/SN', plan: 480, actual: 480, progress: 100, status: 'complete', finishDate: '2025/09/18' }
@@ -405,6 +410,8 @@
         let barcodeRecordScans = null;   // null = ยังไม่โหลด
         let barcodeRecordLoading = false;
         let barcodeRecordError = '';
+        let boxSourceData = readBoxSourceCache(); // ใช้ข้อมูลรอบก่อนไปพลางระหว่างรอโหลด
+        let boxVariantsByModel = {};
         let pendingScrollY = null;
         let pendingSubmissions = JSON.parse(localStorage.getItem('job_tracker_pending_submissions') || '[]');
 
@@ -464,6 +471,83 @@
             els.statTotal.textContent = total;
             els.statPending.textContent = pending;
             els.statCompleted.textContent = completed;
+        }
+
+        // ---- Box / Cover ของใคร ----
+        // บางรุ่น (CU / LC) ชื่อรุ่นเหมือนกันแต่บาง Order ใช้ Box / Cover ที่ JR ทำเอง บาง Order ใช้ของลูกค้า
+        function readBoxSourceCache() {
+            try {
+                const d = JSON.parse(localStorage.getItem(BOX_SOURCE_CACHE_KEY) || 'null');
+                return d && d.orders && d.parts ? d : null;
+            } catch (e) { return null; }
+        }
+
+        async function loadBoxSource() {
+            try {
+                const res = await fetch(BOX_SOURCE_URL, { cache: 'no-cache' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const d = await res.json();
+                if (!d || !d.orders || !d.parts) throw new Error('invalid box-source.json');
+                boxSourceData = d;
+                try { localStorage.setItem(BOX_SOURCE_CACHE_KEY, JSON.stringify(d)); } catch (e) { /* ที่เก็บเต็ม ใช้ในหน่วยความจำแทน */ }
+                if (rawData.length) renderList();
+            } catch (err) {
+                console.warn('Cannot load box source', err);
+                if (!boxSourceData) showSourceWarning('โหลดข้อมูล Box / Cover ไม่สำเร็จ', 'การ์ดจะยังไม่บอกว่าเป็น Box ของใคร กดรีเฟรชเพื่อลองใหม่');
+            }
+        }
+
+        function modelKeyOf(model) { return String(model || '').trim().toUpperCase(); }
+
+        // บาง Job พิมพ์เลขที่เป็น M0- (เลขศูนย์) ให้ถือเป็น MO-
+        // คืน { box, cover, parts } โดย box / cover เป็น 'jr' | 'cust' | 'mix' | '' หรือ null ถ้าไม่พบ Order นี้
+        function getBoxSource(source, jobNo) {
+            const order = source && source.orders[String(jobNo || '').trim().toUpperCase().replace(/^M0-/, 'MO-')];
+            if (!order) return null;
+            const parts = order.parts.map(code => ({ code, ...source.parts[code] })).filter(p => p.kind);
+            const of = kind => {
+                const set = new Set(parts.filter(p => p.kind === kind).map(p => p.source));
+                return set.size > 1 ? 'mix' : ([...set][0] || '');
+            };
+            return { box: of('box'), cover: of('cover'), parts };
+        }
+
+        // รุ่นไหนมี Box มากกว่า 1 แบบในรายการ Job ทั้งหมด (รวมที่ปิดแล้ว)
+        function computeBoxVariants(source, jobs) {
+            const byModel = {};
+            jobs.forEach(j => {
+                const info = getBoxSource(source, j.jobNo);
+                if (!info || !info.box) return;
+                const key = modelKeyOf(j.model);
+                (byModel[key] || (byModel[key] = new Set())).add(info.box);
+            });
+            return byModel;
+        }
+
+        function boxSourceHtml(job) {
+            const info = getBoxSource(boxSourceData, job.jobNo);
+            const variants = boxVariantsByModel[modelKeyOf(job.model)];
+            const hasVariants = !!variants && variants.size > 1;
+            if (!info && !hasVariants) return '';
+            const style = {
+                jr: ['bg-blue-600 text-white', 'JR ทำเอง'],
+                cust: ['bg-amber-400 text-amber-950', 'ของลูกค้า'],
+                mix: ['bg-red-600 text-white', 'ผสม JR + ลูกค้า']
+            };
+            const badge = (label, kind) => {
+                if (!info || !info[kind]) return '';
+                const [cls, text] = style[info[kind]];
+                const tip = info.parts.filter(p => p.kind === kind).map(p => `${p.code} ${p.name}`).join('\n');
+                return `<span class="${cls} px-2 py-1 rounded text-xs font-bold" title="${escapeDateCodeHtml(tip)}">${label}: <span>${text}</span></span>`;
+            };
+            let note = '';
+            if (!info) {
+                note = 'รุ่นนี้มีทั้ง Box ลูกค้า และ Box JR แต่ยังไม่พบข้อมูลของ Order นี้ ตรวจสอบก่อนผลิต';
+            } else if (hasVariants && !job.isClosed) {
+                note = 'รุ่นนี้มีทั้ง Box ลูกค้า และ Box JR ตรวจสอบก่อนผลิต';
+            }
+            return `<div class="flex flex-wrap items-center gap-1.5 mt-2">${badge('Box', 'box')}${badge('Cover', 'cover')}</div>`
+                + (note ? `<div class="mt-2 bg-red-50 border border-red-200 text-red-700 rounded-lg px-2 py-1.5 text-xs font-bold">⚠️ <span>${note}</span></div>` : '');
         }
 
         function createJobCard(data) {
@@ -546,6 +630,7 @@
                     </div>
                     <div class="mb-4">
                         <span class="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-medium">Model: ${data.model}</span>
+                        ${boxSourceHtml(data)}
                     </div>
                     <div class="mb-4">
                         <div class="flex justify-between text-xs mb-1.5">
@@ -774,6 +859,7 @@
         function renderList() {
             let searchResults = rawData;
             const dateCodeJobs = renderDateCodeBanner(searchTerm);
+            boxVariantsByModel = computeBoxVariants(boxSourceData, rawData);
 
             if (dateCodeJobs) {
                 // ค้นด้วย Date code: แสดงเฉพาะ Job ที่มีสแกนในวัน/กะ/ไลน์นั้น
@@ -1596,6 +1682,7 @@
         function fetchData() {
             if (!sheetUrl) return loadMockData();
             els.loadingIndicator.classList.remove('hidden');
+            loadBoxSource();
             
             // เพิ่มระบบ Cache Busting บังคับให้ดึงไฟล์ใหม่ล่าสุดเสมอ
             let fetchUrl = forcePlanSheetUrl(sheetUrl);
@@ -2077,6 +2164,7 @@
             currentEditingJob = job;
             els.modalJobNo.textContent = job.jobNo;
             els.modalModel.textContent = job.model;
+            document.getElementById('modal-box-source').innerHTML = boxSourceHtml(job);
             const now = new Date();
             els.inputDate.value = now.toISOString().split('T')[0];
             els.inputHour.value = String(now.getHours()).padStart(2, '0');
