@@ -1,0 +1,49 @@
+// ทดสอบป้ายบอกว่า Order ใช้ Box / Cover ของใคร (Job Monitor: index.html)
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
+function extract(name) {
+  const start = html.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `missing ${name}`);
+  const end = html.indexOf('\n        }\n', start);
+  const oneLine = html.slice(start, html.indexOf('\n', start));
+  return /\}\s*$/.test(oneLine) ? oneLine : html.slice(start, end + 10);
+}
+const ctx = { boxSourceData: null, boxVariantsByModel: {} };
+vm.createContext(ctx);
+vm.runInContext(['escapeDateCodeHtml', 'modelKeyOf', 'getBoxSource', 'computeBoxVariants', 'boxSourceHtml'].map(extract).join('\n'), ctx);
+
+const source = {
+  parts: {
+    C1: { kind: 'box', source: 'cust', name: 'Box "600"' }, C2: { kind: 'cover', source: 'cust', name: 'COVER' },
+    J1: { kind: 'box', source: 'jr', name: 'PRE ASSY BOX' }, J2: { kind: 'cover', source: 'jr', name: 'COVER' }
+  },
+  orders: {
+    'MO-1': { parts: ['C1', 'C2'] }, 'MO-2': { parts: ['J1', 'J2'] },
+    'MO-3': { parts: ['J1', 'C2'] }, 'MO-4': { parts: ['J1', 'C1'] }
+  }
+};
+const pick = i => i && [i.box, i.cover];
+assert.deepEqual(pick(ctx.getBoxSource(source, ' mo-1 ')), ['cust', 'cust']);
+assert.deepEqual(pick(ctx.getBoxSource(source, 'M0-2')), ['jr', 'jr'], 'พิมพ์เลขศูนย์แทน O');
+assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-3')), ['jr', 'cust']);
+assert.deepEqual(pick(ctx.getBoxSource(source, 'MO-4')), ['mix', '']);
+assert.equal(ctx.getBoxSource(source, 'MO-9'), null);
+assert.equal(ctx.getBoxSource(null, 'MO-1'), null);
+
+const jobs = [
+  { jobNo: 'MO-1', model: 'SDVS' }, { jobNo: 'MO-2', model: 'sdvs ' },
+  { jobNo: 'MO-3', model: 'R9' }, { jobNo: 'MO-9', model: 'SDVS' }, { jobNo: 'MO-8', model: 'X' }
+];
+ctx.boxSourceData = source;
+ctx.boxVariantsByModel = ctx.computeBoxVariants(source, jobs);
+const [cust, jr, single, unknown, none] = jobs.map(j => ctx.boxSourceHtml(j));
+assert.match(cust, /ของลูกค้า/); assert.match(cust, /ตรวจสอบก่อนผลิต/); assert.match(cust, /&quot;600&quot;/);
+assert.match(jr, /JR ทำเอง/); assert.match(jr, /ตรวจสอบก่อนผลิต/);
+assert.doesNotMatch(single, /ตรวจสอบก่อนผลิต/, 'รุ่นที่มีแบบเดียวไม่ต้องเตือน');
+assert.match(unknown, /ยังไม่พบข้อมูลของ Order นี้/);
+assert.equal(none, '');
+assert.doesNotMatch(ctx.boxSourceHtml({ ...jobs[0], isClosed: true }), /ตรวจสอบก่อนผลิต/, 'จ๊อบที่ปิดแล้วไม่ต้องเตือน');
+console.log('box-source tests passed');

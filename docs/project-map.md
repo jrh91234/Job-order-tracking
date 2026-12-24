@@ -22,6 +22,7 @@ Update this file whenever a new major folder or service is added.
 - `barcode.html`, `index.html`: หน้าจอผู้ใช้ทั้งหมด (แต่ละไฟล์รวม HTML/CSS/JS ไว้ในตัว)
 - `crew.html`: หน้าเปรียบเทียบกะ (ทีม) A / B แยกจาก `barcode.html` ให้เปิดเร็ว ฟังก์ชันที่คัดลอกจาก `barcode.html` ต้องตรงกัน (`tests/crew-compare.test.cjs` ตรวจ)
 - `dashboard.html`: หน้า Efficiency (OEE) เดิม เลิกใช้แล้ว เปิดแล้วจะส่งต่อไป `barcode.html` ทันที
+- ป้าย Box / Cover (JR ทำเอง / ของลูกค้า) บนการ์ดใน `index.html`: อ่าน `box-source.json` จาก branch `seed-deltas` ของ repo OnHand-Inventory-Planner (สร้างโดย `scripts/build_box_source.mjs` ที่นั่น) จับคู่ด้วยเลข MO ทดสอบด้วย `node tests/box-source.test.cjs`
 - `config.json`: ค่าตั้งต้นที่หน้าจอดึงไปใช้ รวมถึง URL ของ Web App ฝั่งบันทึกเหตุการณ์
 
 ## Task routing checklist
