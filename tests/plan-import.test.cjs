@@ -17,7 +17,7 @@ vm.createContext(web);
 vm.runInContext([
   html.match(/const JR_ONLY_MODEL = .*;/)[0], html.match(/const PLAN_IMPORT_RECENT_DAYS = .*;/)[0],
   html.match(/const PLAN_MODEL_ALIAS = \{[\s\S]*?\};/)[0],
-  ...['modelKeyOf', 'capKey', 'planModelName', 'planBoxOwner', 'planHideReasons'].map(extract)
+  ...['modelKeyOf', 'capKey', 'planModelName', 'planBoxOwner', 'planHideReasons', 'isDraftOrder'].map(extract)
 ].join('\n'), web);
 
 const caps = { S9HCL16: 'S9HCL16', 'SDVS3100EZ18G/S': 'SDVS3100EZ18G/S', EZ9EPL104: 'EZ9EPL104' };
@@ -37,7 +37,9 @@ const now = Date.UTC(2026, 11, 24);
 const base = { mo: 'MO-20261223-005451', qty: 450, reported: 150, doc: 'Approved' };
 const why = (o, model = 'S9HCL16') => [...web.planHideReasons({ ...base, ...o }, model, caps, now)];
 assert.deepEqual(why({}), []);
-assert.deepEqual(why({ doc: 'Draft' }), ['ยังเป็น Draft']);
+assert.equal(web.isDraftOrder({ doc: 'Draft' }), true);
+assert.equal(web.isDraftOrder(base), false);
+assert.match(html, /\.filter\(o => !isDraftOrder\(o\)\)/, 'Draft ต้องไม่เข้ารายการ');
 assert.deepEqual(why({ mo: 'MO-20261101-000001' }), ['เก่ากว่า 30 วัน']);
 assert.deepEqual(why({ reported: 450 }), ['รายงานผลิตครบแล้ว']);
 assert.deepEqual(why({ qty: 0 }, 'S1B29292-JR'), ['ไม่มีจำนวน', 'ไม่มีใน Cap']);
